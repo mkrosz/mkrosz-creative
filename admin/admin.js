@@ -1526,8 +1526,9 @@ const STATE_BADGE = { offline: '<span class="badge badge--off">Offline</span>', 
 
 function renderProjects() {
   const list = [...DATA.projects].sort(bySort);
-  $('#section-actions').innerHTML = `${dateSortButtons('projects', list, 'project_date')}${sortToggle(list.length)}<button class="btn btn--primary" type="button" id="new-project">Adicionar projeto</button>`;
+  $('#section-actions').innerHTML = `${dateSortButtons('projects', list, 'project_date')}${sortToggle(list.length)}<button class="btn btn--ghost" type="button" id="import-github">${platformIcon('github', 16)}Importar do GitHub</button><button class="btn btn--primary" type="button" id="new-project">Adicionar projeto</button>`;
   $('#new-project').onclick = () => editProject({ published: false, media: [], links: [], tag_ids: [] });
+  $('#import-github').onclick = openGitHubImport;
   const count = (st) => list.filter((p) => projectState(p) === st).length;
   const tagName = (id) => DATA.tags.find((t) => t.id === id)?.name;
   const featured = list.find((p) => p.id === DATA.settings.featured_project_id);
@@ -1570,7 +1571,7 @@ function renderProjects() {
       }).join('')}</div>
       <div class="empty-state" id="project-none" hidden><h3>Nenhum projeto encontrado</h3><p>Tente outro nome ou tag.</p></div>
       <nav class="pager" id="pager" aria-label="Páginas" hidden></nav>`
-    : '<div class="empty-state"><h3>Nenhum projeto ainda</h3><p>Adicione seu primeiro trabalho com imagens, vídeos e links.</p><button class="btn btn--primary" type="button" data-new>Adicionar projeto</button></div>';
+    : '<div class="empty-state"><h3>Nenhum projeto ainda</h3><p>Adicione seu primeiro trabalho com imagens, vídeos e links, ou importe um repositório do GitHub.</p><button class="btn btn--primary" type="button" data-new>Adicionar projeto</button></div>';
 
   // Pesquisa: filtra a lista na hora (sem acento, todas as palavras)
   const search = $('#project-search');
@@ -1748,7 +1749,9 @@ function makeSortable(el, { apply, active = () => true, whole = '' }) {
   });
 }
 
-function editProject(p) {
+// opts.title: título da gaveta; opts.imported: veio da importação do GitHub
+// (já tem arquivos enviados, então fechar sem salvar pede confirmação)
+function editProject(p, opts = {}) {
   const isNew = !p.id;
   const state = isNew ? 'draft' : projectState(p);
   const draft = state !== 'published';
@@ -1759,7 +1762,7 @@ function editProject(p) {
   const TAG_COLORS = ['#2f7bff', '#00c2ff', '#5b6cff', '#38bdf8', '#7fb2ff', '#0ea5e9', '#8b5cf6', '#1e40af'];
 
   openDrawer({
-    title: isNew ? 'Adicionar projeto' : `Editar “${p.title}”`,
+    title: opts.title || (isNew ? 'Adicionar projeto' : `Editar “${p.title}”`),
     // Rascunho e offline ficam só no painel; publicar manda para o site.
     // Novo, rascunho ou offline: [Salvar como rascunho] [Publicar]. Publicado: [Tirar do ar] [Salvar].
     saveLabel: draft ? 'Publicar no site' : 'Salvar projeto',
@@ -2080,6 +2083,21 @@ function editProject(p) {
     if (!e.target.closest('.tag-combo')) { suggest.hidden = true; allPop.hidden = true; allBtn.setAttribute('aria-expanded', 'false'); }
   };
   drawChosen();
+  if (opts.imported) drawerDirty = true;
+}
+
+// Importar do GitHub: o código só é baixado quando o botão é usado
+async function openGitHubImport() {
+  const { importFromGitHub } = await import('./github-import.js');
+  importFromGitHub({
+    projects: DATA.projects,
+    tags: DATA.tags,
+    upload: (file) => db.upload(file, 'projetos', 'image/*,video/*'),
+    discardUploads: () => cleanupFiles([...sessionUploads]),
+    confirm: confirmDialog,
+    toast,
+    open: (project) => editProject(project, { title: 'Importado do GitHub', imported: true }),
+  });
 }
 
 // ---------------------------------------------------------------------

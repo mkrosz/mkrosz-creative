@@ -55,6 +55,7 @@ portfolio/
 │   ├── index.html        # painel
 │   ├── admin.css
 │   ├── admin.js
+│   ├── github-import.js  # importar projeto do GitHub (carregado sob demanda)
 │   └── demo-login.js     # login de teste do modo demonstração (fora do Git)
 ├── shared/               # usado pelos dois sites
 │   ├── config.js         # ← URL e chave do Supabase
@@ -214,7 +215,7 @@ Dentro vêm o `banco.sql` (os dados do portfólio: textos, projetos, tags, traje
 | ----- | ---------------- |
 | Identidade | Nome, função, e-mail, localização, selo "disponível" e logo (uma para o tema claro e outra para o escuro; vazio = o gato padrão). A logo do tema atual aparece no site (inclusive no hero), no login do painel, no 404 e no ícone da aba do navegador |
 | Hero | Texto acima, título (use `*asteriscos*` para destacar palavras), subtítulo, botão |
-| Projetos | Nome, data, descrição curta, capa, cor, **tags** (busque uma que já existe ou crie uma nova ali mesmo), **várias imagens e vídeos** (upload ou link do YouTube/Vimeo), **links de publicação** (Behance, LinkedIn, Instagram, site… cada um vira um botão com o ícone da plataforma). Cada projeto pode estar **Publicado**, **Offline** (já foi publicado e saiu do ar) ou em **Rascunho**. A **estrela** escolhe o projeto destaque, que usa o próprio título e descrição do projeto |
+| Projetos | Nome, data, descrição curta, capa, cor, **tags** (busque uma que já existe ou crie uma nova ali mesmo), **várias imagens e vídeos** (upload ou link do YouTube/Vimeo), **links de publicação** (Behance, LinkedIn, Instagram, site… cada um vira um botão com o ícone da plataforma). Cada projeto pode estar **Publicado**, **Offline** (já foi publicado e saiu do ar) ou em **Rascunho**. A **estrela** escolhe o projeto destaque, que usa o próprio título e descrição do projeto. **Importar do GitHub** cria o projeto a partir de um repositório (veja abaixo) |
 | Tags | Todas as tags em cards: renomear, trocar a cor, excluir. A busca e o filtro mostram em quais projetos (online, offline, rascunho) cada tag é usada, e as que não são usadas |
 | Sobre mim | Título, texto, foto e habilidades |
 | Trajetória | Cada tipo pede só o que é dele. **Trabalho**: empresa, cargo, o que o cargo exige, datas, se é o emprego atual e os projetos feitos lá (no site, o botão “Ver N projetos” leva para Projetos já filtrado por esse emprego). **Curso**: nome, instituição, datas, o que apliquei, certificado (imagem/PDF) e link de validação. **Formação**: igual ao curso, com "em andamento" e sem link de validação |
@@ -223,6 +224,20 @@ Dentro vêm o `banco.sql` (os dados do portfólio: textos, projetos, tags, traje
 | Cores & tema | 6 cores (destaque, fundo e texto dos temas claro/escuro) editadas direto na prévia, em HEX, RGB, CMYK, HSV ou HSL, + tema padrão |
 
 Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **editor de foto**: corte numa proporção (Original, 1:1, 4:3, 4:5, 16:9, 9:16 — cada campo já abre na proporção em que a foto aparece no site), arraste e dê zoom para enquadrar, gire, espelhe e ajuste brilho, contraste e saturação. **Enviar sem editar** manda o arquivo como está; na galeria, cancelar pula só aquela foto. PNG e WebP continuam com o fundo transparente; o arquivo final tem no máximo 2560 px no maior lado. GIF e vídeo vão direto, sem editor. Depois de enviada, a foto pode ser editada de novo pelo **lápis** (na galeria do projeto e nos campos de imagem): o editor reabre a foto **original** com os ajustes como você deixou, então dá para mudar ou desfazer tudo (o original fica guardado junto, e o endereço da foto leva os ajustes depois do `#ed=`). Fotos editadas antes dessa versão reabrem a partir da versão editada.
+
+### Importar projeto do GitHub
+
+Em **Projetos → Importar do GitHub**, cole o link de um repositório **público** (`https://github.com/usuario/repositorio` ou só `usuario/repositorio`). As imagens e vídeos vêm da pasta **`docs/imagens-portfolio`** do repositório:
+
+| Arquivo na pasta | Vira |
+| ---------------- | ---- |
+| `CAPA.jpg` (ou `.png`, `.webp`…; maiúscula ou minúscula) | a **capa** do projeto |
+| `1.png`, `2.mp4`, `3.jpg`… | a **galeria**, na ordem dos números (o `10` vem depois do `9`). Pode ter texto depois do número: `2-tela-inicial.png` |
+| qualquer outro nome ou formato | fica de fora, com um aviso dizendo qual e por quê |
+
+Formatos aceitos: JPG, PNG, WebP, AVIF e GIF (imagens) e MP4, WebM e MOV (vídeos), até 50 MB cada. Os arquivos são **copiados para o storage do portfólio**, então o site não depende do GitHub. Do repositório também vêm o nome (`meu-app` vira "Meu App"), a descrição, a data de criação, um link **GitHub**, o link do site (se o repositório tiver *website*) e as tags que tiverem o mesmo nome dos *topics* do repositório.
+
+No fim abre o editor do projeto já preenchido: **nada é publicado sozinho**. Revise e clique em **Publicar no site** ou **Salvar como rascunho**; fechar sem salvar apaga os arquivos que foram copiados. Se o repositório já foi importado antes, o painel avisa. Limites: só repositórios públicos, arquivos guardados no Git LFS não vêm, e o GitHub permite 60 consultas por hora sem login (cada importação usa 4).
 
 Em listas com mais de um item (projetos, tags, trajetória, redes sociais), **Editar posições** deixa **segurar e arrastar** cada item para o lugar desejado; a nova ordem é salva ao soltar (em Projetos e Trajetória também dá para ordenar pela data). Nas mídias e nos links de um projeto é igual, sem precisar ligar nada. Dá para arrastar pela alça de pontinhos (no celular) ou, com o mouse, pelo item inteiro; com a alça em foco, as setas do teclado também movem. Fechar uma edição ou trocar de seção sem salvar pede confirmação.
 

@@ -144,6 +144,23 @@
     </form>
   </dialog>
 
+  <!-- Importar projeto de um repositório público do GitHub -->
+  <dialog class="confirm gh-import" id="gh-import" aria-labelledby="gh-import-title">
+    <form id="gh-import-form" novalidate>
+      <h2 id="gh-import-title">Importar do GitHub</h2>
+      <p class="muted">Cole o link de um repositório público. As imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: o arquivo <strong>CAPA</strong> vira a capa e os arquivos <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
+      <label class="field gh-import__field"><span>Repositório</span>
+        <input class="input" type="text" id="gh-import-repo" placeholder="https://github.com/usuario/repositorio" autocomplete="off" spellcheck="false" required>
+      </label>
+      <p class="gh-import__status muted" id="gh-import-status" aria-live="polite" hidden></p>
+      <p class="form-error" id="gh-import-error" hidden></p>
+      <div class="confirm__actions">
+        <button class="btn btn--ghost" type="button" id="gh-import-cancel">Cancelar</button>
+        <button class="btn btn--primary" type="submit" id="gh-import-ok">Importar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toasts" id="toasts" aria-live="polite"></div>
 </body>
 </html>
