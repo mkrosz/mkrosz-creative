@@ -166,7 +166,7 @@ jobs:
           args="AI_KEY=$AI_KEY"
           [ -n "$AI_URL" ] && args="$args AI_URL=$AI_URL"
           [ -n "$AI_MODEL" ] && args="$args AI_MODEL=$AI_MODEL"
-          supabase secrets set $args --project-ref "$REF"
+          supabase secrets set $args --project-ref "$REF" --yes
 
       - name: Publica as funções
         if: steps.segredos.outputs.ok == 'true'
@@ -174,5 +174,5 @@ jobs:
           for dir in supabase/functions/*/; do
             fn=$(basename "$dir")
             echo "Publicando $fn"
-            supabase functions deploy "$fn" --project-ref "$REF" --use-api
+            supabase functions deploy "$fn" --project-ref "$REF" --use-api --yes
           done
