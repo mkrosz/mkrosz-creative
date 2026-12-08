@@ -1849,9 +1849,10 @@ function editProject(p, opts = {}) {
         </div>
         <div class="form-grid">${PROJECT_INFO_FIELDS.map((fd) => fieldHtml(fd, view[fd.key])).join('')}</div>
         <div class="ai-row">
-          <button class="btn btn--ghost btn--sm" type="button" id="ai-describe" data-no-dirty><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>Escrever descrição com IA</button>
+          <svg class="i ai-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
+          <span class="muted small" id="ai-status" aria-live="polite">A descrição é escrita pela IA sozinha quando o projeto tiver nome (usa as tags e o README do GitHub, se tiver).</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="ai-again" data-no-dirty hidden>Gerar outra</button>
           <button class="btn btn--ghost btn--sm" type="button" id="ai-undo" data-no-dirty hidden>Desfazer</button>
-          <span class="muted small" id="ai-status" aria-live="polite">Usa o nome, as tags, o que já está escrito e o README do GitHub (se tiver).</span>
         </div>
       </section>
       <section class="pane" data-pane="look" role="tabpanel" hidden>
@@ -2203,6 +2204,7 @@ function editProject(p, opts = {}) {
         done.push(label);
       };
       setIfEmpty('title', info.title, 'título');
+      const descWasEmpty = !form.elements.short_description.value.trim();
       setIfEmpty('short_description', info.description, 'descrição');
       const coverInput = $('#drawer-body input[name="cover_url"]');
       if (info.image && !coverInput.value) {
@@ -2222,6 +2224,7 @@ function editProject(p, opts = {}) {
       queueDraft();
       fillUrl.value = '';
       toast(done.length ? `Preenchido: ${done.join(', ')}.` : 'Nada novo: os campos já estavam preenchidos.');
+      if (descWasEmpty) { descAuto = true; queueAI(300); }
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -2230,16 +2233,49 @@ function editProject(p, opts = {}) {
     }
   };
 
-  // Descrição com IA (Gemini, pela função do Supabase). "Desfazer" volta o texto anterior.
-  const aiBtn = $('#ai-describe');
+  // Descrição com IA (Gemini, pela função do Supabase), automática:
+  // assim que o projeto tem nome e a descrição está vazia (ou veio da importação
+  // ou de um link), a IA escreve sozinha. Se o usuário digitar na descrição,
+  // ela não mexe mais. Se a IA falhar, avisa claramente que parou.
+  const aiAgain = $('#ai-again');
   const aiUndo = $('#ai-undo');
   const aiStatus = $('#ai-status');
+  const aiRow = aiStatus.closest('.ai-row');
+  const descField = () => $('#drawer-form').elements.short_description;
   let aiBefore = null;
-  aiBtn.onclick = async () => {
+  let aiQuiet = false;   // true enquanto o próprio código muda a descrição
+  let aiDone = false;    // já gerou nesta abertura (gera sozinha uma vez só)
+  let aiBusy = false;
+  let aiTimer = null;
+  let descAuto = !descField().value.trim() || !!opts.imported;
+  const aiSay = (text, kind = '') => {
+    aiStatus.textContent = text;
+    aiRow.classList.toggle('is-busy', kind === 'busy');
+    aiRow.classList.toggle('is-error', kind === 'error');
+  };
+  const setDesc = (value) => {
+    const desc = descField();
+    aiQuiet = true;
+    desc.value = value;
+    desc.dispatchEvent(new Event('input', { bubbles: true }));
+    aiQuiet = false;
+  };
+  descField().addEventListener('input', () => { if (!aiQuiet) descAuto = false; });
+  const runAI = async ({ manual = false } = {}) => {
+    clearTimeout(aiTimer);
     const form = $('#drawer-form');
-    const desc = form.elements.short_description;
-    aiBtn.disabled = true;
-    aiStatus.textContent = 'Escrevendo…';
+    const title = form.elements.title.value.trim();
+    if (aiBusy || !title) return;
+    if (!manual && (aiDone || !descAuto)) return;
+    if (DEMO_MODE) {
+      aiSay('No modo demonstração a IA não escreve a descrição (precisa do Supabase configurado).');
+      aiDone = true;
+      return;
+    }
+    aiBusy = true;
+    aiDone = true;
+    aiAgain.hidden = true;
+    aiSay('A IA está escrevendo a descrição…', 'busy');
     try {
       // README do repositório, se o projeto tiver link do GitHub
       let readme = '';
@@ -2249,33 +2285,46 @@ function editProject(p, opts = {}) {
         if (r?.ok) readme = (await r.text()).slice(0, 12000);
       }
       const examples = DATA.projects.filter((x) => x.id !== p.id && x.short_description?.trim()).slice(0, 4).map((x) => x.short_description);
+      const before = descField().value;
       const { text } = await assistant({
         action: 'descrever',
         title: form.elements.title.value,
-        notes: desc.value,
+        notes: before,
         tags: chosen.map((t) => t.name),
         readme,
         examples,
       });
-      aiBefore = desc.value;
-      desc.value = text;
-      desc.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!text?.trim()) throw fileError('a IA respondeu vazio.');
+      // O usuário começou a digitar enquanto a IA escrevia: não sobrescreve
+      if (!manual && !descAuto) { aiSay('Você começou a escrever, então a IA não mexeu na descrição.'); return; }
+      aiBefore = before;
+      setDesc(text.trim());
+      descAuto = true;
       aiUndo.hidden = false;
-      aiStatus.textContent = 'Pronto. Ajuste o texto se quiser.';
+      aiSay('Descrição escrita pela IA. Ajuste se quiser.');
     } catch (err) {
-      aiStatus.textContent = '';
-      toast(errorMessage(err), 'error');
+      const why = errorMessage(err).replace(/\.$/, '');
+      aiSay(`A IA parou: ${why}. A descrição não foi alterada.`, 'error');
+      toast(`A IA parou e não escreveu a descrição: ${why}.`, 'error');
     } finally {
-      aiBtn.disabled = false;
+      aiBusy = false;
+      aiAgain.hidden = false;
+      aiAgain.textContent = aiRow.classList.contains('is-error') ? 'Tentar de novo' : 'Gerar outra';
     }
   };
-  aiUndo.onclick = () => {
-    const desc = $('#drawer-form').elements.short_description;
-    desc.value = aiBefore ?? '';
-    desc.dispatchEvent(new Event('input', { bubbles: true }));
-    aiUndo.hidden = true;
-    aiStatus.textContent = 'Texto anterior de volta.';
+  const queueAI = (delay = 1500) => {
+    clearTimeout(aiTimer);
+    if (aiDone || !descAuto) return;
+    aiTimer = setTimeout(() => { if ($('#ai-status') === aiStatus) runAI(); }, delay);
   };
+  $('#drawer-form').elements.title.addEventListener('input', () => queueAI());
+  aiAgain.onclick = () => runAI({ manual: true });
+  aiUndo.onclick = () => {
+    setDesc(aiBefore ?? '');
+    aiUndo.hidden = true;
+    aiSay('Texto anterior de volta.');
+  };
+  queueAI(600);
 
   // Sugestões de tags (tópicos e linguagens do GitHub): um clique cria e adiciona
   const sugBox = $('#tag-gh-suggest');

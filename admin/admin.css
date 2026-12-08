@@ -948,3 +948,9 @@ body.is-drag-sorting, body.is-drag-sorting * { cursor: grabbing !important; user
 .fill-link .search { flex: 1; }
 .ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .ai-row .i { width: 16px; height: 16px; }
+.ai-row .ai-icon { flex: none; color: var(--accent, currentColor); }
+.ai-row #ai-status { flex: 1 1 220px; }
+.ai-row.is-busy .ai-icon { animation: ai-pulse 1.1s ease-in-out infinite; }
+.ai-row.is-error .ai-icon, .ai-row.is-error #ai-status { color: var(--danger); }
+@keyframes ai-pulse { 50% { opacity: .35; transform: scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .ai-row.is-busy .ai-icon { animation: none; } }
