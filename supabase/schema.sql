@@ -244,6 +244,21 @@ alter table public.settings add column if not exists logo_dark_url text;
 -- offline: projeto que já foi publicado e saiu do ar (published = false).
 -- Rascunho = published false e offline false.
 alter table public.projects add column if not exists offline boolean not null default false;
+-- publish_at: publicação agendada. Projeto publicado com data no futuro só aparece
+-- no site a partir dela (vazio = aparece na hora).
+alter table public.projects add column if not exists publish_at timestamptz;
+-- poster: imagem de capa de um vídeo da galeria (aparece até o vídeo carregar)
+alter table public.project_media add column if not exists poster text;
+
+-- O projeto está no ar? Publicado e, se agendado, a data já chegou.
+create or replace function public.project_is_live(p_published boolean, p_publish_at timestamptz)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select p_published and (p_publish_at is null or p_publish_at <= now());
+$$;
 -- colunas que nada usa: o destaque usa o título e o texto do próprio projeto,
 -- e o projeto só tem a descrição curta
 alter table public.settings drop column if exists hero_media_url;
@@ -328,21 +343,21 @@ drop policy if exists "public read tags" on public.tags;
 create policy "public read tags" on public.tags for select using (true);
 
 drop policy if exists "public read projects" on public.projects;
-create policy "public read projects" on public.projects for select using (published or (select public.is_admin()));
+create policy "public read projects" on public.projects for select using (public.project_is_live(published, publish_at) or (select public.is_admin()));
 
 drop policy if exists "public read project_tags" on public.project_tags;
 create policy "public read project_tags" on public.project_tags for select using (
-  exists (select 1 from public.projects p where p.id = project_id and (p.published or (select public.is_admin())))
+  exists (select 1 from public.projects p where p.id = project_id and (public.project_is_live(p.published, p.publish_at) or (select public.is_admin())))
 );
 
 drop policy if exists "public read project_media" on public.project_media;
 create policy "public read project_media" on public.project_media for select using (
-  exists (select 1 from public.projects p where p.id = project_id and (p.published or (select public.is_admin())))
+  exists (select 1 from public.projects p where p.id = project_id and (public.project_is_live(p.published, p.publish_at) or (select public.is_admin())))
 );
 
 drop policy if exists "public read project_links" on public.project_links;
 create policy "public read project_links" on public.project_links for select using (
-  exists (select 1 from public.projects p where p.id = project_id and (p.published or (select public.is_admin())))
+  exists (select 1 from public.projects p where p.id = project_id and (public.project_is_live(p.published, p.publish_at) or (select public.is_admin())))
 );
 
 drop policy if exists "public read education" on public.education;
@@ -395,7 +410,7 @@ as $$
         )
         order by p.sort_order, p.project_date desc nulls last
       )
-      from public.projects p where p.published
+      from public.projects p where public.project_is_live(p.published, p.publish_at)
     ), '[]'::jsonb)
   );
 $$;
@@ -420,12 +435,13 @@ begin
   end if;
 
   if pid is null then
-    insert into public.projects (title, slug, short_description, project_date, cover_url, accent_color, published, offline, sort_order)
+    insert into public.projects (title, slug, short_description, project_date, cover_url, accent_color, published, offline, publish_at, sort_order)
     values (
       payload ->> 'title', coalesce(payload ->> 'slug', ''), payload ->> 'short_description',
       nullif(payload ->> 'project_date', '')::date, payload ->> 'cover_url', payload ->> 'accent_color',
       coalesce((payload ->> 'published')::boolean, true),
       coalesce((payload ->> 'offline')::boolean, false),
+      nullif(payload ->> 'publish_at', '')::timestamptz,
       coalesce((payload ->> 'sort_order')::int, (select coalesce(max(sort_order), 0) + 1 from public.projects))
     )
     returning id into pid;
@@ -438,7 +454,8 @@ begin
       cover_url = payload ->> 'cover_url',
       accent_color = payload ->> 'accent_color',
       published = coalesce((payload ->> 'published')::boolean, published),
-      offline = coalesce((payload ->> 'offline')::boolean, offline)
+      offline = coalesce((payload ->> 'offline')::boolean, offline),
+      publish_at = nullif(payload ->> 'publish_at', '')::timestamptz
     where id = pid;
   end if;
 
@@ -449,8 +466,8 @@ begin
   insert into public.project_tags (project_id, tag_id)
   select pid, t::uuid from jsonb_array_elements_text(coalesce(payload -> 'tag_ids', '[]')) t;
 
-  insert into public.project_media (project_id, type, url, caption, sort_order)
-  select pid, coalesce(m ->> 'type', 'image'), m ->> 'url', m ->> 'caption', (ord - 1)::int
+  insert into public.project_media (project_id, type, url, caption, poster, sort_order)
+  select pid, coalesce(m ->> 'type', 'image'), m ->> 'url', m ->> 'caption', nullif(m ->> 'poster', ''), (ord - 1)::int
   from jsonb_array_elements(coalesce(payload -> 'media', '[]')) with ordinality as x(m, ord)
   where coalesce(m ->> 'url', '') <> '';
 

@@ -9,6 +9,8 @@
 //   3. Site: grava shared/config.js com a URL e a chave pública (anon).
 //
 //  Os dados vêm do arquivo .env (copie de .env.example) ou são perguntados.
+//  No GitHub Actions (.github/workflows/supabase.yml) roda sozinho, sem perguntas,
+//  só com o DATABASE_URL: atualiza o banco e pula as etapas 2 e 3.
 // =====================================================================
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -20,8 +22,14 @@ import pg from 'pg';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rl = createInterface({ input: stdin, output: stdout });
 const log = (msg) => console.log(`  ${msg}`);
+// Sem terminal (GitHub Actions): não pergunta nada; o que não veio do ambiente fica vazio.
+const interactive = stdin.isTTY && !process.env.CI;
 const ask = async (name, question, { optional = false } = {}) => {
   if (process.env[name]) return process.env[name].trim();
+  if (!interactive) {
+    if (optional) return '';
+    throw new Error(`${name} é obrigatório (defina a variável de ambiente).`);
+  }
   const v = (await rl.question(`${question}${optional ? ' (Enter para pular)' : ''}: `)).trim();
   if (!v && !optional) throw new Error(`${name} é obrigatório.`);
   return v;

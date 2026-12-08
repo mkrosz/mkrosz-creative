@@ -55,7 +55,10 @@ portfolio/
 │   ├── index.html        # painel
 │   ├── admin.css
 │   ├── admin.js
-│   ├── github-import.js  # importar projeto do GitHub (carregado sob demanda)
+│   ├── github-import.js  # importar/atualizar projeto do GitHub (carregado sob demanda)
+│   ├── media-tools.js    # imagens em WebP, vídeo comprimido e capa do vídeo (sob demanda)
+│   ├── photo-editor.js   # editor de foto antes do envio (sob demanda)
+│   ├── vendor/           # Mediabunny (compressão de vídeo no navegador, licença MPL-2.0)
 │   └── demo-login.js     # login de teste do modo demonstração (fora do Git)
 ├── shared/               # usado pelos dois sites
 │   ├── config.js         # ← URL e chave do Supabase
@@ -77,9 +80,13 @@ portfolio/
 │   ├── setup-supabase.mjs  # instala o banco inteiro (npm run setup)
 │   └── backup-storage.mjs  # baixa os arquivos do bucket (usado no backup)
 ├── .github/workflows/
-│   └── backup.yml        # backup semanal do banco e dos arquivos (GitHub Actions)
+│   ├── backup.yml        # backup semanal do banco e dos arquivos (GitHub Actions)
+│   ├── supabase.yml      # atualiza o banco e publica as funções sozinho a cada push
+│   └── verificar.yml     # confere a sintaxe do código a cada push e pull request
 └── supabase/
-    └── schema.sql        # tabelas, RLS, triggers, funções e storage
+    ├── schema.sql        # tabelas, RLS, triggers, funções e storage
+    └── functions/
+        └── assistente/   # lê links e escreve descrições com IA (Edge Function)
 ```
 
 ## Rodar localmente
@@ -185,6 +192,8 @@ Para ligar, no repositório do portfólio no GitHub, vá em **Settings → Secre
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` (fica só nos segredos do GitHub) |
 | `BACKUP_PASSPHRASE` | Uma senha que você inventa para abrir os backups. **Guarde-a**: sem ela o backup não abre. |
 
+Os segredos `SUPABASE_DB_URL`, `SUPABASE_URL` e `BACKUP_PASSPHRASE` também servem para a [atualização automática](#atualização-automática-github-actions).
+
 Para testar na hora: **Actions → Backup do Supabase → Run workflow**. Os backups ficam na página de cada execução, em **Artifacts** (`backup-AAAA-MM-DD`).
 
 Para abrir um backup baixado (descompacte o `.zip` do GitHub antes):
@@ -209,13 +218,34 @@ Dentro vêm o `banco.sql` (os dados do portfólio: textos, projetos, tags, traje
 3. Cole e rode o `banco.sql` no SQL Editor.
 4. Envie a pasta `storage/` para o bucket `media` mantendo os mesmos caminhos. Se o endereço do projeto mudou, troque o endereço antigo pelo novo dentro do `banco.sql` antes do passo 3 (as imagens guardam o endereço completo).
 
+### Atualização automática (GitHub Actions)
+
+Depois de configurado, você não precisa mais rodar nada no computador quando o banco ou as funções mudam: é só fazer o push.
+
+| Workflow | Quando roda | O que faz |
+| -------- | ----------- | --------- |
+| **Supabase: banco e funções** (`supabase.yml`) | push na `main` que mexe em `supabase/` | Se o `schema.sql` mudou: **copia os dados primeiro** (backup criptografado, 30 dias, em Artifacts) e depois roda o schema, igual ao `npm run setup`. Se `supabase/functions/` mudou: publica as funções e atualiza a chave da IA. |
+| **Verificar** (`verificar.yml`) | todo push e pull request | Confere se todo o JavaScript abre sem erro e se as funções passam na checagem de tipos. Não precisa de segredo. |
+| **Backup do Supabase** (`backup.yml`) | toda segunda, 3h | Backup completo (banco + arquivos), como explicado acima. |
+
+Para rodar na hora: **Actions → Supabase: banco e funções → Run workflow** (faz banco e funções). Sem os segredos, ele não falha: só avisa o que falta e pula.
+
+Segredos (**Settings → Secrets and variables → Actions → New repository secret**), além dos do backup:
+
+| Segredo | Onde achar |
+| ------- | ---------- |
+| `SUPABASE_ACCESS_TOKEN` | [supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens) → **Generate new token**. Serve para publicar as funções. |
+| `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → **Create API key** (grátis). É a chave da descrição com IA; vai só para o Supabase, nunca para o site. |
+
+**Trocar a IA no futuro** (por uma paga, por exemplo): a função usa o formato de chat da OpenAI, que quase todos os serviços aceitam. Em **Settings → Secrets and variables → Actions → Variables**, crie `AI_URL` (endereço de *chat/completions* do serviço) e `AI_MODEL` (nome do modelo), troque o valor do segredo `GEMINI_API_KEY` pela chave do serviço novo e rode o workflow. O código não muda. Sem essas variáveis, usa o Gemini com o modelo `gemini-flash-latest` (sempre o Flash mais novo).
+
 ## Usando o painel
 
 | Seção | O que você edita |
 | ----- | ---------------- |
 | Identidade | Nome, função, e-mail, localização, selo "disponível" e logo (uma para o tema claro e outra para o escuro; vazio = o gato padrão). A logo do tema atual aparece no site (inclusive no hero), no login do painel, no 404 e no ícone da aba do navegador |
 | Hero | Texto acima, título (use `*asteriscos*` para destacar palavras), subtítulo, botão |
-| Projetos | Nome, data, descrição curta, capa, cor, **tags** (busque uma que já existe ou crie uma nova ali mesmo), **várias imagens e vídeos** (upload ou link do YouTube/Vimeo), **links de publicação** (Behance, LinkedIn, Instagram, site… cada um vira um botão com o ícone da plataforma). Cada projeto pode estar **Publicado**, **Offline** (já foi publicado e saiu do ar) ou em **Rascunho**. A **estrela** escolhe o projeto destaque, que usa o próprio título e descrição do projeto. **Importar do GitHub** cria o projeto a partir de um repositório (veja abaixo) |
+| Projetos | Nome, data, descrição curta, capa, cor, **tags** (busque uma que já existe ou crie uma nova ali mesmo), **várias imagens e vídeos** (upload ou link do YouTube/Vimeo), **links de publicação** (Behance, LinkedIn, Instagram, site… cada um vira um botão com o ícone da plataforma). Cada projeto pode estar **Publicado**, **Offline** (já foi publicado e saiu do ar) ou em **Rascunho**. A **estrela** escolhe o projeto destaque, que usa o próprio título e descrição do projeto. **Importar do GitHub** cria o projeto a partir de um repositório; **Publicar em** agenda o dia e a hora em que ele aparece no site; **Preencher** traz título, descrição e capa de um link; **Escrever descrição com IA** cria a descrição curta (veja abaixo) |
 | Tags | Todas as tags em cards: renomear, trocar a cor, excluir. A busca e o filtro mostram em quais projetos (online, offline, rascunho) cada tag é usada, e as que não são usadas |
 | Sobre mim | Título, texto, foto e habilidades |
 | Trajetória | Cada tipo pede só o que é dele. **Trabalho**: empresa, cargo, o que o cargo exige, datas, se é o emprego atual e os projetos feitos lá (no site, o botão “Ver N projetos” leva para Projetos já filtrado por esse emprego). **Curso**: nome, instituição, datas, o que apliquei, certificado (imagem/PDF) e link de validação. **Formação**: igual ao curso, com "em andamento" e sem link de validação |
@@ -225,9 +255,30 @@ Dentro vêm o `banco.sql` (os dados do portfólio: textos, projetos, tags, traje
 
 Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **editor de foto**: corte numa proporção (Original, 1:1, 4:3, 4:5, 16:9, 9:16 — cada campo já abre na proporção em que a foto aparece no site), arraste e dê zoom para enquadrar, gire, espelhe e ajuste brilho, contraste e saturação. **Enviar sem editar** manda o arquivo como está; na galeria, cancelar pula só aquela foto. PNG e WebP continuam com o fundo transparente; o arquivo final tem no máximo 2560 px no maior lado. GIF e vídeo vão direto, sem editor. Depois de enviada, a foto pode ser editada de novo pelo **lápis** (na galeria do projeto e nos campos de imagem): o editor reabre a foto **original** com os ajustes como você deixou, então dá para mudar ou desfazer tudo (o original fica guardado junto, e o endereço da foto leva os ajustes depois do `#ed=`). Fotos editadas antes dessa versão reabrem a partir da versão editada.
 
+**Mídias mais leves, sem fazer nada:** toda foto JPG ou PNG enviada vira **WebP** com no máximo 2560 px (fica com o original se o WebP não sair menor; GIF e AVIF vão como estão). Ao enviar um **vídeo** para a galeria, abre a janela **Preparar vídeo**: pause no quadro que você quer como **capa** (a imagem que o site mostra até o vídeo carregar), escolha o tamanho (**720p**, **1080p** ou o original) e se quer **tirar o som**. **Comprimir e enviar** recodifica em MP4 no próprio navegador (Chrome, Edge ou Safari atual; usa a placa de vídeo, então é rápido); **Enviar sem comprimir** manda como está, só com a capa. Se o vídeo comprimido não sair menor, vai o original.
+
+**Legenda pelo nome do arquivo:** `2-tela-inicial.png` entra com a legenda "Tela inicial" (só quando o nome começa com número; nomes como `IMG_2034.jpg` ficam sem legenda).
+
+**Rascunho automático:** enquanto você edita um projeto, o painel guarda as alterações neste navegador. Se a aba fechar no meio, ao abrir o projeto de novo aparece **Recuperar / Descartar**. Salvar ou fechar a gaveta apaga o rascunho.
+
+**Agendar publicação:** no campo **Publicar em** (aba Informações), escolha dia e hora e clique em **Publicar no site**. O projeto fica com o selo **Agendado** no painel e só aparece no site a partir dessa hora (quem garante é o banco, não o navegador). Vazio = aparece na hora.
+
+**Preencher a partir de um link:** cole o link do Behance, Dribbble, do site… e clique em **Preencher**. Vêm o título, a descrição e a imagem de capa da página, e o link entra na aba Links. Só preenche o que estiver vazio.
+
+**Escrever descrição com IA:** escreve a descrição curta (até ~280 caracteres) com o nome, as tags, o que já estiver escrito e o README do GitHub (se o projeto tiver o link), no tom das descrições que você já tem. **Desfazer** volta o texto anterior. Usa o Google Gemini (grátis).
+
+> Preencher e IA usam a função `assistente` do Supabase (`supabase/functions/assistente`). Ela é publicada sozinha pelo workflow **Supabase: banco e funções** quando os segredos `SUPABASE_ACCESS_TOKEN` e `GEMINI_API_KEY` estão configurados. Só o admin consegue usar.
+
 ### Importar projeto do GitHub
 
-Em **Projetos → Importar do GitHub**, cole o link de um repositório **público** (`https://github.com/usuario/repositorio` ou só `usuario/repositorio`). As imagens e vídeos vêm da pasta **`docs/imagens-portfolio`** do repositório:
+Em **Projetos → Importar do GitHub**, abre a gaveta com a **lista dos seus repositórios públicos**. O usuário vem do link do GitHub em **Redes sociais** (sem ele, o painel pergunta uma vez e lembra neste navegador; **Trocar** muda). Forks ficam de fora.
+
+- **Ordem:** Mais recentes (padrão), Mais antigos, A → Z, Z → A, Publicação: mais recentes e Publicação: mais antigos. Em A → Z e Z → A, nomes que começam com número ou símbolo ficam **sempre primeiro**.
+- **Selos:** **Pronto** (tem a pasta com mídias), **Sem a pasta** (vêm só as informações) e **Já importado**. O painel confere a pasta só dos repositórios que aparecem na tela e lembra o resultado até o repositório mudar, para gastar poucas consultas.
+- **Pesquisa** pelo nome, descrição ou tópicos, e **Mostrar mais** de 10 em 10.
+- No fim da gaveta dá para colar o link de **outro repositório público** (de outra pessoa ou de uma organização).
+
+Escolha um e clique em **Importar**. As imagens e vídeos vêm da pasta **`docs/imagens-portfolio`** do repositório:
 
 | Arquivo na pasta | Vira |
 | ---------------- | ---- |
@@ -235,9 +286,11 @@ Em **Projetos → Importar do GitHub**, cole o link de um repositório **públic
 | `1.png`, `2.mp4`, `3.jpg`… | a **galeria**, na ordem dos números (o `10` vem depois do `9`). Pode ter texto depois do número: `2-tela-inicial.png` |
 | qualquer outro nome ou formato | fica de fora, com um aviso dizendo qual e por quê |
 
-Formatos aceitos: JPG, PNG, WebP, AVIF e GIF (imagens) e MP4, WebM e MOV (vídeos), até 50 MB cada. Os arquivos são **copiados para o storage do portfólio**, então o site não depende do GitHub. Do repositório também vêm o nome (`meu-app` vira "Meu App"), a descrição, a data de criação, um link **GitHub**, o link do site (se o repositório tiver *website*) e as tags que tiverem o mesmo nome dos *topics* do repositório.
+Formatos aceitos: JPG, PNG, WebP, AVIF e GIF (imagens) e MP4, WebM e MOV (vídeos), até 50 MB cada. Os arquivos são **copiados para o storage do portfólio**, então o site não depende do GitHub. Imagens viram WebP; vídeos são comprimidos em 1080p e ganham uma capa (o quadro de ~1 s). Do repositório também vêm o nome (`meu-app` vira "Meu App"), a descrição, a data de criação, um link **GitHub**, o link do site (se o repositório tiver *website*) e as tags: os *topics* e as **linguagens** do repositório que já existem como tag entram marcados; os outros aparecem como **Sugeridas pelo GitHub** (um clique cria a tag).
 
-No fim abre o editor do projeto já preenchido: **nada é publicado sozinho**. Revise e clique em **Publicar no site** ou **Salvar como rascunho**; fechar sem salvar apaga os arquivos que foram copiados. Se o repositório já foi importado antes, o painel avisa. Limites: só repositórios públicos, arquivos guardados no Git LFS não vêm, e o GitHub permite 60 consultas por hora sem login (cada importação usa 4).
+No fim abre o editor do projeto já preenchido: **nada é publicado sozinho**. Revise e clique em **Publicar no site** ou **Salvar como rascunho**; fechar sem salvar apaga os arquivos que foram copiados. Se o repositório já foi importado antes, o painel avisa. Limites: só repositórios públicos, arquivos guardados no Git LFS não vêm, e o GitHub permite 60 consultas por hora sem login (cada importação usa cerca de 3).
+
+**Atualizar do GitHub:** num projeto que tem o link do repositório, a aba **Mídias** mostra **Atualizar do GitHub**. Ele compara a pasta com o projeto e diz o que mudou antes de aplicar: traz as mídias novas ou trocadas, tira as que saíram do repositório, segue a ordem dos números e troca a capa se ela mudou. O que não mudou fica como está (inclusive as legendas que você editou), e as mídias enviadas à mão ficam no fim. Nada vai para o site até você salvar. Funciona para projetos importados a partir desta versão: cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome, e é assim que ele sabe o que já veio.
 
 Em listas com mais de um item (projetos, tags, trajetória, redes sociais), **Editar posições** deixa **segurar e arrastar** cada item para o lugar desejado; a nova ordem é salva ao soltar (em Projetos e Trajetória também dá para ordenar pela data). Nas mídias e nos links de um projeto é igual, sem precisar ligar nada. Dá para arrastar pela alça de pontinhos (no celular) ou, com o mouse, pelo item inteiro; com a alça em foco, as setas do teclado também movem. Fechar uma edição ou trocar de seção sem salvar pede confirmação.
 

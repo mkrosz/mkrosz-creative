@@ -1,0 +1,178 @@
+# Atualiza o Supabase sozinho quando o código do banco ou das funções muda.
+#
+#   Push na main mexendo em supabase/schema.sql → copia os dados (backup
+#   criptografado, 30 dias) e roda o schema (igual ao npm run setup).
+#   Push na main mexendo em supabase/functions/ → publica as funções e
+#   atualiza a chave da IA.
+#   Actions → "Supabase: banco e funções" → Run workflow → faz os dois na hora.
+#
+# Segredos (Settings → Secrets and variables → Actions → Secrets):
+#   SUPABASE_DB_URL        connection string do Session pooler (já usado no backup)
+#   SUPABASE_URL           Project URL (já usado no backup)
+#   SUPABASE_ACCESS_TOKEN  token da sua conta: supabase.com/dashboard/account/tokens
+#   GEMINI_API_KEY         chave grátis do Google AI Studio (aistudio.google.com/apikey)
+#   BACKUP_PASSPHRASE      senha dos backups (já usada no backup semanal)
+# Variáveis opcionais (aba Variables) para trocar a IA sem mexer no código:
+#   AI_URL, AI_MODEL       (e troque o segredo GEMINI_API_KEY pela chave do serviço novo)
+name: 'Supabase: banco e funções'
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - 'scripts/setup-supabase.mjs'
+      - '.github/workflows/supabase.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# um de cada vez: duas mudanças seguidas no banco nunca rodam juntas
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+jobs:
+  mudancas:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    outputs:
+      banco: ${{ steps.diff.outputs.banco }}
+      funcoes: ${{ steps.diff.outputs.funcoes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # botão "Run workflow", primeiro push ou histórico reescrito: faz tudo
+          if [ "$EVENT" != "push" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            echo "banco=true" >> "$GITHUB_OUTPUT"; echo "funcoes=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "$files"
+          echo "banco=$(echo "$files" | grep -qE '^(supabase/schema\.sql|scripts/setup-supabase\.mjs|\.github/workflows/supabase\.yml)$' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "funcoes=$(echo "$files" | grep -qE '^(supabase/functions/|\.github/workflows/supabase\.yml$)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  banco:
+    name: Banco de dados
+    needs: mudancas
+    if: needs.mudancas.outputs.banco == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # segredos ainda não configurados: avisa e pula o resto, sem falhar
+      - name: Confere os segredos
+        id: segredos
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -n "$DATABASE_URL" ] && [ -n "$PASSPHRASE" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "::warning::Banco não atualizado: faltam os segredos SUPABASE_DB_URL e/ou BACKUP_PASSPHRASE (veja o README). Até lá, rode npm run setup no computador."
+
+      - uses: actions/checkout@v5
+        if: steps.segredos.outputs.ok == 'true'
+
+      - uses: actions/setup-node@v5
+        if: steps.segredos.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+        if: steps.segredos.outputs.ok == 'true'
+
+      # cópia dos dados ANTES de mudar o banco (o schema pode apagar colunas sem uso)
+      - name: Instala o pg_dump
+        if: steps.segredos.outputs.ok == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Backup antes de atualizar
+        if: steps.segredos.outputs.ok == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          name="antes-do-schema-$(date -u +%Y-%m-%d-%H%M)"
+          /usr/lib/postgresql/17/bin/pg_dump "$DATABASE_URL" --schema=public --data-only --inserts \
+            --exclude-table-data=public.admins --no-owner --no-privileges -f banco.sql
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" --symmetric --cipher-algo AES256 -o "$name.sql.gpg" banco.sql
+          rm banco.sql
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.segredos.outputs.ok == 'true'
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.sql.gpg
+          retention-days: 30
+
+      - name: Atualiza o banco (supabase/schema.sql)
+        if: steps.segredos.outputs.ok == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CI: 'true'
+        run: node scripts/setup-supabase.mjs
+
+  funcoes:
+    name: Funções do Supabase
+    needs: mudancas
+    if: needs.mudancas.outputs.funcoes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+    steps:
+      # segredos ainda não configurados: avisa e pula o resto, sem falhar
+      - name: Projeto
+        id: segredos
+        run: |
+          ref=$(echo "$SUPABASE_URL" | sed -E 's#^https?://([^.]+)\..*#\1#')
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_URL" ] || [ "$ref" = "$SUPABASE_URL" ]; then
+            echo "::warning::Funções não publicadas: faltam os segredos SUPABASE_ACCESS_TOKEN e/ou SUPABASE_URL (veja o README)."
+            exit 0
+          fi
+          echo "REF=$ref" >> "$GITHUB_ENV"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: steps.segredos.outputs.ok == 'true'
+
+      - uses: supabase/setup-cli@v1
+        if: steps.segredos.outputs.ok == 'true'
+        with:
+          version: latest
+
+      # a chave fica só no Supabase; a função lê AI_KEY, AI_URL e AI_MODEL
+      - name: Chave da IA
+        if: steps.segredos.outputs.ok == 'true'
+        env:
+          AI_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AI_URL: ${{ vars.AI_URL }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+        run: |
+          if [ -z "$AI_KEY" ]; then echo "::warning::Sem o segredo GEMINI_API_KEY: a descrição com IA não vai funcionar"; exit 0; fi
+          args="AI_KEY=$AI_KEY"
+          [ -n "$AI_URL" ] && args="$args AI_URL=$AI_URL"
+          [ -n "$AI_MODEL" ] && args="$args AI_MODEL=$AI_MODEL"
+          supabase secrets set $args --project-ref "$REF"
+
+      - name: Publica as funções
+        if: steps.segredos.outputs.ok == 'true'
+        run: |
+          for dir in supabase/functions/*/; do
+            fn=$(basename "$dir")
+            echo "Publicando $fn"
+            supabase functions deploy "$fn" --project-ref "$REF" --use-api
+          done

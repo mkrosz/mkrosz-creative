@@ -1,0 +1,43 @@
+# Confere o código a cada push e pull request, antes de ir para o ar:
+#   - todo JavaScript do site, do painel e dos scripts abre sem erro de sintaxe;
+#   - as funções do Supabase (TypeScript/Deno) passam na checagem de tipos.
+# Rápido (menos de 1 minuto) e não precisa de nenhum segredo.
+name: Verificar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: JavaScript (sintaxe)
+        run: |
+          status=0
+          while IFS= read -r f; do
+            node --check "$f" || { echo "::error file=$f::erro de sintaxe"; status=1; }
+          done < <(git ls-files '*.js' '*.mjs' | grep -v '^admin/vendor/')
+          exit $status
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Funções do Supabase (tipos)
+        run: |
+          shopt -s nullglob
+          files=(supabase/functions/*/index.ts)
+          [ ${#files[@]} -eq 0 ] || deno check "${files[@]}"
+

@@ -116,13 +116,16 @@ const db = {
   },
 
   // accept: os tipos aceitos pelo campo (ex.: 'image/*,application/pdf')
-  async upload(file, folder, accept = 'image/*,video/*,application/pdf') {
+  // tag: começo do nome do arquivo no storage (ex.: "gh-<sha>" na importação do GitHub)
+  // Fotos JPG/PNG viram WebP (até 2560 px) antes de subir: o site fica mais leve.
+  async upload(file, folder, accept = 'image/*,video/*,application/pdf', { tag = '' } = {}) {
     checkFile(file, accept);
     uploads.start();
     try {
+      if (file.type.startsWith('image/')) file = await (await import('./media-tools.js')).optimizeImage(file);
       if (DEMO_MODE) return URL.createObjectURL(file);
       const ext = (file.name.split('.').pop() || 'bin').toLowerCase();
-      const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const path = `${folder}/${tag ? `${tag}-` : ''}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
       check(await sb.storage.from(STORAGE_BUCKET).upload(path, file, { cacheControl: '31536000', contentType: file.type || undefined }));
       const url = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path).data.publicUrl;
       sessionUploads.add(url);
@@ -141,6 +144,19 @@ const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'imag
 const MAX_FILE_MB = 50;
 // erro de arquivo recusado: a mensagem já é a final (errorMessage não a reescreve)
 const fileError = (msg) => Object.assign(new Error(msg), { friendly: true });
+
+// Função "assistente" do Supabase (supabase/functions/assistente): lê links e
+// escreve descrições com IA. Só funciona com o Supabase configurado.
+async function assistant(body) {
+  if (DEMO_MODE) throw fileError('Isso precisa do Supabase configurado (no modo demonstração não funciona).');
+  const { data, error } = await sb.functions.invoke('assistente', { body });
+  if (!error) return data;
+  const status = error.context?.status;
+  const msg = await error.context?.json?.().then((j) => j?.error).catch(() => '');
+  if (msg) throw fileError(msg);
+  if (status === 404) throw fileError('A função "assistente" ainda não foi publicada no Supabase. Veja o README, em "Atualização automática (GitHub Actions)".');
+  throw fileError('Não foi possível falar com a função do Supabase. Tente de novo.');
+}
 function checkFile(file, accept) {
   const ok = accept.split(',').some((a) => (a.endsWith('/*') ? file.type.startsWith(a.slice(0, -1)) : file.type === a.trim()));
   if (!ok || !FILE_TYPES.includes(file.type)) {
@@ -254,8 +270,11 @@ let drawerOpener = null;
 // altLabel: um segundo botão de salvar (ex.: "Salvar como rascunho"); onSave
 // recebe { alt: true } quando foi ele o clicado.
 // status: selo ao lado do título ({ label, kind: 'live' | 'off' | 'draft' }).
-function openDrawer({ title, body, onSave, saveLabel = 'Salvar', altLabel = '', status = null }) {
-  drawerCtx = { onSave };
+// raw: o botão principal só chama onSave (sem salvar nada no banco, sem fechar a
+// gaveta e sem limpar arquivos): usado pela importação do GitHub, que abre o
+// editor do projeto na mesma gaveta. onClose: roda quando a gaveta fecha.
+function openDrawer({ title, body, onSave, saveLabel = 'Salvar', altLabel = '', status = null, raw = false, onClose = null }) {
+  drawerCtx = { onSave, raw, onClose };
   drawerOpener = document.activeElement;
   $('#drawer-title').textContent = title;
   const st = $('#drawer-status');
@@ -273,6 +292,10 @@ function openDrawer({ title, body, onSave, saveLabel = 'Salvar', altLabel = '', 
 }
 
 function closeDrawer() {
+  drawerCtx?.onClose?.();
+  // fechou (salvou ou descartou): o rascunho automático não é mais necessário
+  draftSaver = null;
+  if (draftKeyOpen) { clearDraft(draftKeyOpen); draftKeyOpen = ''; }
   drawer.hidden = true;
   drawerDirty = false;
   document.body.style.overflow = '';
@@ -288,8 +311,9 @@ async function requestCloseDrawer() {
 }
 
 // Qualquer edição dentro da gaveta marca alterações não salvas
-$('#drawer-form').addEventListener('input', (e) => { if (!e.target.closest('.tag-combo, [data-proj-search]')) drawerDirty = true; });
-$('#drawer-form').addEventListener('change', () => { drawerDirty = true; });
+// [data-no-dirty]: campos de busca/escolha que não mudam o conteúdo
+$('#drawer-form').addEventListener('input', (e) => { if (!e.target.closest('.tag-combo, [data-proj-search], [data-no-dirty]')) drawerDirty = true; });
+$('#drawer-form').addEventListener('change', (e) => { if (!e.target.closest('[data-no-dirty]')) drawerDirty = true; });
 let tagOutside = null; // fecha as listas de tags ao clicar fora (definido em editProject)
 drawer.addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return requestCloseDrawer();
@@ -305,7 +329,7 @@ drawer.addEventListener('click', (e) => {
     return;
   }
   // botões que mudam o conteúdo (adicionar, remover, mover, tags…) também contam
-  if (e.target.closest('#drawer-body button:not(.tip):not(.tag-all-btn)')) drawerDirty = true;
+  if (e.target.closest('#drawer-body button:not(.tip):not(.tag-all-btn):not([data-no-dirty])')) drawerDirty = true;
 });
 
 function activateTab(name) {
@@ -331,6 +355,10 @@ $('#drawer-form').addEventListener('submit', async (e) => {
   const alt = e.submitter?.id === 'drawer-alt';
   btn.disabled = true;
   $('#drawer-alt').disabled = true;
+  if (drawerCtx.raw) {
+    try { await drawerCtx.onSave(form, { alt }); } finally { btn.disabled = false; $('#drawer-alt').disabled = false; }
+    return;
+  }
   try {
     await withCleanup(() => drawerCtx.onSave(form, { alt }));
     closeDrawer();
@@ -477,8 +505,9 @@ const UPLOAD_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path
 
 // Prévia de um arquivo/mídia. `kind` vem do tipo do arquivo enviado (links
 // "blob:" não têm extensão); sem ele, é deduzido pelo endereço.
-function previewHtml(url, kind) {
+function previewHtml(url, kind, poster) {
   if (!url) return UPLOAD_ICON;
+  if (poster) return `<img src="${esc(safeUrl(poster))}" alt="" loading="lazy" decoding="async"><span class="play-badge">▶</span>`;
   const yt = youtubeId(url);
   if (yt) return `<img src="https://i.ytimg.com/vi/${yt}/mqdefault.jpg" alt=""><span class="play-badge">▶</span>`;
   if (kind === 'pdf' || /\.pdf(\?|$)/i.test(url)) return '<span class="file-badge">PDF</span>';
@@ -487,6 +516,13 @@ function previewHtml(url, kind) {
   if (mediaKind({ url }) === 'embed') return '<span class="file-badge">▶ Vídeo</span>';
   return `<img src="${esc(safeUrl(url))}" alt="" loading="lazy" decoding="async">`;
 }
+// "2-tela-inicial.png" → "Tela inicial" (só quando o nome começa com número;
+// nomes de câmera como IMG_2034.jpg ficam sem legenda)
+const captionFromName = (name = '') => {
+  const m = name.replace(/\.[^.]+$/, '').match(/^\d+\s*[-_.\s]+\s*(.+)$/);
+  const text = m?.[1].replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : '';
+};
 const fileKind = (file) => (file.type === 'application/pdf' ? 'pdf' : file.type.startsWith('video') ? 'video' : 'image');
 
 function readFields(form, fields) {
@@ -1514,6 +1550,19 @@ let projectQuery = '';
 let projectStatus = 'all'; // all | published | offline | draft
 // Publicado: no site. Offline: já foi publicado e saiu do ar. Rascunho: ainda não foi publicado.
 const projectState = (p) => (p.published !== false ? 'published' : p.offline ? 'offline' : 'draft');
+// publicado com data no futuro: só aparece no site a partir dela
+const isScheduled = (p) => p.published !== false && !!p.publish_at && Date.parse(p.publish_at) > Date.now();
+// data com hora (o formatDate do site mostra só o dia)
+const dateTime = (v, month = 'long') => new Date(v).toLocaleString('pt-BR', { day: 'numeric', month, ...(month === 'long' ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' });
+const whenText = (iso) => dateTime(iso);
+const SCHEDULED_BADGE = (p) => `<span class="badge badge--draft" title="Aparece no site em ${esc(whenText(p.publish_at))}">Agendado</span>`;
+// datetime-local (horário daqui, sem fuso) <-> ISO do banco
+const toLocalInput = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 // estado do projeto → filtro da seção Tags
 const TAG_STATE = { published: 'online', offline: 'offline', draft: 'rascunho' };
 // quantos projetos de cada estado usam a tag
@@ -1559,7 +1608,7 @@ function renderProjects() {
         return `
       <div class="row tile${on ? ' is-featured' : ''}${p.published === false ? ' is-draft' : ''}" data-i="${i}" data-hay="${esc(hay)}" data-status="${projectState(p)}">
         <div class="tile__frame">${thumb(p)}
-          <span class="tile__badges">${STATE_BADGE[projectState(p)]}</span>
+          <span class="tile__badges">${STATE_BADGE[projectState(p)]}${isScheduled(p) ? SCHEDULED_BADGE(p) : ''}</span>
           <div class="row__tools">
             <button class="btn btn--icon btn--sm btn--ghost star${on ? ' is-on' : ''}" type="button" data-feature="${esc(p.id)}" aria-pressed="${on}" aria-label="${on ? 'Tirar do destaque' : 'Colocar em destaque'}" title="${on ? 'Tirar do destaque' : 'Colocar em destaque'}">${STAR(on)}</button>
             ${reorderButtons(i, list.length)}${editButton(p.id)}${deleteButton(p.id)}
@@ -1625,6 +1674,7 @@ const PROJECT_INFO_FIELDS = [
   f('title', 'Nome do projeto', 'text', { required: true }),
   f('project_date', 'Data de realização', 'date'),
   f('short_description', 'Descrição curta', 'textarea', { full: true, rows: 3 }),
+  f('publish_at', 'Publicar em', 'datetime-local', { help: 'Opcional. Com data e hora, o projeto publicado só aparece no site a partir delas. Vazio = aparece assim que publicar.' }),
 ];
 const PROJECT_LOOK_FIELDS = [
   f('cover_url', 'Capa', 'image', { full: true, folder: 'projetos', ratio: 4 / 3, help: 'Aparece no card. Sem capa, usa a primeira imagem da galeria.' }),
@@ -1751,14 +1801,24 @@ function makeSortable(el, { apply, active = () => true, whole = '' }) {
 
 // opts.title: título da gaveta; opts.imported: veio da importação do GitHub
 // (já tem arquivos enviados, então fechar sem salvar pede confirmação)
+// opts.suggest: nomes de tags sugeridas (tópicos/linguagens do GitHub que ainda não são tags)
+// opts.chosen: tags escolhidas, inclusive novas sem id (rascunho recuperado)
+// opts.restored: veio de um rascunho recuperado
 function editProject(p, opts = {}) {
   const isNew = !p.id;
   const state = isNew ? 'draft' : projectState(p);
   const draft = state !== 'published';
   const media = structuredClone(p.media || []);
   const links = structuredClone(p.links || []);
+  const view = { ...p, publish_at: toLocalInput(p.publish_at) };
   // Tags escolhidas: as que já existem (com id) e as novas (só nome + cor)
-  const chosen = DATA.tags.filter((t) => p.tag_ids?.includes(t.id));
+  const chosen = opts.chosen
+    ? opts.chosen.map((t) => (t.id ? DATA.tags.find((x) => x.id === t.id) : t)).filter(Boolean)
+    : DATA.tags.filter((t) => p.tag_ids?.includes(t.id));
+  const ghSuggest = [...(opts.suggest || [])];
+  // Rascunho automático: se a aba fechar no meio da edição, dá para recuperar
+  const draftKey = `project-draft:${p.id || 'new'}`;
+  const savedDraft = opts.restored ? null : readDraft(draftKey);
   const TAG_COLORS = ['#2f7bff', '#00c2ff', '#5b6cff', '#38bdf8', '#7fb2ff', '#0ea5e9', '#8b5cf6', '#1e40af'];
 
   openDrawer({
@@ -1767,7 +1827,7 @@ function editProject(p, opts = {}) {
     // Novo, rascunho ou offline: [Salvar como rascunho] [Publicar]. Publicado: [Tirar do ar] [Salvar].
     saveLabel: draft ? 'Publicar no site' : 'Salvar projeto',
     altLabel: draft ? 'Salvar como rascunho' : 'Tirar do ar',
-    status: isNew ? null : { published: { label: 'Publicado', kind: 'live' }, offline: { label: 'Offline', kind: 'off' }, draft: { label: 'Rascunho', kind: 'draft' } }[state],
+    status: isNew ? null : isScheduled(p) ? { label: 'Agendado', kind: 'draft' } : { published: { label: 'Publicado', kind: 'live' }, offline: { label: 'Offline', kind: 'off' }, draft: { label: 'Rascunho', kind: 'draft' } }[state],
     // Abas: cada parte cabe na gaveta sem precisar rolar.
     body: `
       <div class="tabs" role="tablist" aria-label="Partes do projeto">
@@ -1776,11 +1836,26 @@ function editProject(p, opts = {}) {
         <button type="button" role="tab" data-tab="media" aria-selected="false">Mídias <span class="badge" id="count-media"></span></button>
         <button type="button" role="tab" data-tab="links" aria-selected="false">Links <span class="badge" id="count-links"></span></button>
       </div>
+      ${savedDraft ? `<div class="draft-banner" id="draft-banner"><span>Há alterações não salvas deste projeto de ${esc(dateTime(savedDraft.at, 'short'))}.</span>
+        <button class="btn btn--primary btn--sm" type="button" id="draft-restore" data-no-dirty>Recuperar</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="draft-drop" data-no-dirty>Descartar</button></div>` : ''}
       <section class="pane" data-pane="info" role="tabpanel">
-        <div class="form-grid">${PROJECT_INFO_FIELDS.map((fd) => fieldHtml(fd, p[fd.key])).join('')}</div>
+        <div class="fill-link">
+          <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+            <span class="visually-hidden">Link do projeto</span>
+            <input type="url" id="fill-url" data-no-dirty placeholder="Cole um link (Behance, Dribbble, site…) para preencher" autocomplete="off"></label>
+          <button class="btn btn--ghost btn--sm" type="button" id="fill-go" data-no-dirty>Preencher</button>
+          ${tip('Traz o título, a descrição e a imagem de capa da página, e adiciona o link na aba Links. Só preenche o que estiver vazio.')}
+        </div>
+        <div class="form-grid">${PROJECT_INFO_FIELDS.map((fd) => fieldHtml(fd, view[fd.key])).join('')}</div>
+        <div class="ai-row">
+          <button class="btn btn--ghost btn--sm" type="button" id="ai-describe" data-no-dirty><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>Escrever descrição com IA</button>
+          <button class="btn btn--ghost btn--sm" type="button" id="ai-undo" data-no-dirty hidden>Desfazer</button>
+          <span class="muted small" id="ai-status" aria-live="polite">Usa o nome, as tags, o que já está escrito e o README do GitHub (se tiver).</span>
+        </div>
       </section>
       <section class="pane" data-pane="look" role="tabpanel" hidden>
-        <div class="form-grid">${PROJECT_LOOK_FIELDS.map((fd) => fieldHtml(fd, p[fd.key])).join('')}</div>
+        <div class="form-grid">${PROJECT_LOOK_FIELDS.map((fd) => fieldHtml(fd, view[fd.key])).join('')}</div>
         <div class="field tags-field">
           <span class="field-label">Tags${tip('Digite para achar uma tag que já existe; se não existir, aperte Enter para criar.')}</span>
           <div class="tag-bar">
@@ -1799,9 +1874,14 @@ function editProject(p, opts = {}) {
             </div>
           </div>
           <div class="tag-chosen" id="tag-chips" aria-live="polite"></div>
+          <div class="tag-suggest" id="tag-gh-suggest" hidden></div>
         </div>
       </section>
       <section class="pane" data-pane="media" role="tabpanel" hidden>
+        <div class="media-sync" id="gh-sync-row" hidden>
+          <button class="btn btn--ghost btn--sm" type="button" id="gh-sync" data-no-dirty>${platformIcon('github', 15)}Atualizar do GitHub</button>
+          <span class="muted media-sync__status" id="gh-sync-status" aria-live="polite">Traz o que mudou na pasta docs/imagens-portfolio do repositório.</span>
+        </div>
         <div class="media-add">
           <button class="media-add__drop" type="button" id="add-files" data-dropzone>
             ${UPLOAD_ICON}<strong>Enviar imagens ou vídeos</strong><small>ou arraste até aqui</small>
@@ -1836,6 +1916,7 @@ function editProject(p, opts = {}) {
       const payload = {
         ...(isNew ? {} : { id: p.id }),
         ...fields,
+        publish_at: fromLocalInput(fields.publish_at),
         slug: fields.slug || '',
         published,
         offline,
@@ -1844,7 +1925,12 @@ function editProject(p, opts = {}) {
         links: links.filter((l) => l.url),
       };
       await db.saveProject(payload);
-      toast(offline ? 'Projeto tirado do ar — está offline' : !published ? 'Rascunho salvo — não aparece no site' : draft ? 'Projeto publicado no site' : 'Projeto salvo');
+      clearDraft(draftKey);
+      const later = published && payload.publish_at && Date.parse(payload.publish_at) > Date.now();
+      toast(offline ? 'Projeto tirado do ar — está offline'
+        : !published ? 'Rascunho salvo — não aparece no site'
+          : later ? `Agendado: aparece no site em ${whenText(payload.publish_at)}`
+            : draft ? 'Projeto publicado no site' : 'Projeto salvo');
       // o destaque precisa ser um projeto publicado: se ele saiu do ar, sai do destaque
       if (!published && !isNew && DATA.settings.featured_project_id === p.id) {
         await db.saveSettings({ featured_project_id: null });
@@ -1864,7 +1950,7 @@ function editProject(p, opts = {}) {
   let drawMedia = () => {
     repMedia.innerHTML = media.length ? media.map((m, i) => `
       <div class="rep-item" data-i="${i}">
-        <div class="rep-item__thumb">${previewHtml(m.url, m.type === 'video' ? 'video' : undefined)}
+        <div class="rep-item__thumb">${previewHtml(m.url, m.type === 'video' ? 'video' : undefined, m.poster)}
           <span class="rep-item__kind">${m.type === 'embed' || youtubeId(m.url) ? 'YouTube' : m.type === 'video' ? 'Vídeo' : 'Imagem'}</span></div>
         <input class="input" type="text" data-k="caption" value="${esc(m.caption || '')}" placeholder="Legenda (opcional)" aria-label="Legenda">
         ${tools(i, media.length, canReedit(m.url, m.type) ? `<button class="btn btn--icon btn--sm btn--ghost" type="button" data-reedit="${i}" aria-label="Editar imagem" title="Editar imagem">${ICON.edit}</button>` : '')}
@@ -1950,15 +2036,27 @@ function editProject(p, opts = {}) {
     const title = $('strong', drop);
     drop.disabled = true;
     for (const [k, picked] of [...files].entries()) {
-      // cada foto passa pelo editor; cancelar pula só essa
-      const file = await editBeforeUpload(picked, { title: 'Ajustar foto da galeria', count: files.length > 1 ? `${k + 1} de ${files.length}` : '' });
+      const count = files.length > 1 ? `${k + 1} de ${files.length}` : '';
+      // cada foto passa pelo editor e cada vídeo pela janela de preparo (capa,
+      // tamanho e som); cancelar pula só esse arquivo
+      let file, poster = null, note = '';
+      if (picked.type.startsWith('video/') && FILE_TYPES.includes(picked.type)) {
+        const prepared = await (await import('./media-tools.js')).videoDialog(picked, { count });
+        if (!prepared) continue;
+        ({ file, poster, note = '' } = prepared);
+      } else {
+        file = await editBeforeUpload(picked, { title: 'Ajustar foto da galeria', count });
+      }
       if (!file) continue;
       title.textContent = `Enviando ${k + 1} de ${files.length}…`;
       try {
         const url = await uploadPhoto(picked, file, 'projetos', 'image/*,video/*');
-        media.push({ type: file.type.startsWith('video') ? 'video' : 'image', url, caption: '' });
+        const item = { type: file.type.startsWith('video') ? 'video' : 'image', url, caption: captionFromName(picked.name) };
+        if (poster) item.poster = await db.upload(poster, 'projetos', 'image/*').catch(() => null);
+        media.push(item);
         drawerDirty = true;
         drawMedia();
+        if (note) toast(note);
       } catch (err) {
         toast(`${file.name}: ${errorMessage(err)}`, 'error');
       }
@@ -2083,21 +2181,250 @@ function editProject(p, opts = {}) {
     if (!e.target.closest('.tag-combo')) { suggest.hidden = true; allPop.hidden = true; allBtn.setAttribute('aria-expanded', 'false'); }
   };
   drawChosen();
-  if (opts.imported) drawerDirty = true;
+
+  // Preencher a partir de um link (título, descrição, capa e o próprio link)
+  const fillGo = $('#fill-go');
+  const fillUrl = $('#fill-url');
+  fillUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fillGo.click(); } });
+  fillGo.onclick = async () => {
+    const url = fillUrl.value.trim();
+    if (!url) { fillUrl.focus(); return; }
+    fillGo.disabled = true;
+    fillGo.textContent = 'Lendo…';
+    try {
+      const info = await assistant({ action: 'link', url });
+      const form = $('#drawer-form');
+      const done = [];
+      const setIfEmpty = (name, value, label) => {
+        const el = form.elements[name];
+        if (!value || !el || el.value.trim()) return;
+        el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        done.push(label);
+      };
+      setIfEmpty('title', info.title, 'título');
+      setIfEmpty('short_description', info.description, 'descrição');
+      const coverInput = $('#drawer-body input[name="cover_url"]');
+      if (info.image && !coverInput.value) {
+        const bytes = Uint8Array.from(atob(info.image.data), (c) => c.charCodeAt(0));
+        const ext = info.image.type.split('/')[1].replace('jpeg', 'jpg');
+        const file = new File([bytes], `capa-link.${ext}`, { type: info.image.type });
+        setUpload(coverInput.closest('[data-upload]'), await db.upload(file, 'projetos', 'image/*'), 'image');
+        done.push('capa');
+      }
+      const finalUrl = info.url || url;
+      if (!links.some((l) => (l.url || '').replace(/\/+$/, '') === finalUrl.replace(/\/+$/, ''))) {
+        links.push({ platform: guessPlatform(finalUrl), url: finalUrl, label: '' });
+        drawLinks();
+        done.push('link');
+      }
+      drawerDirty = true;
+      queueDraft();
+      fillUrl.value = '';
+      toast(done.length ? `Preenchido: ${done.join(', ')}.` : 'Nada novo: os campos já estavam preenchidos.');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      fillGo.disabled = false;
+      fillGo.textContent = 'Preencher';
+    }
+  };
+
+  // Descrição com IA (Gemini, pela função do Supabase). "Desfazer" volta o texto anterior.
+  const aiBtn = $('#ai-describe');
+  const aiUndo = $('#ai-undo');
+  const aiStatus = $('#ai-status');
+  let aiBefore = null;
+  aiBtn.onclick = async () => {
+    const form = $('#drawer-form');
+    const desc = form.elements.short_description;
+    aiBtn.disabled = true;
+    aiStatus.textContent = 'Escrevendo…';
+    try {
+      // README do repositório, se o projeto tiver link do GitHub
+      let readme = '';
+      const gh = links.map((l) => (l.url || '').match(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]|$)/i)).find(Boolean);
+      if (gh) {
+        const r = await fetch(`https://api.github.com/repos/${gh[1]}/${gh[2]}/readme`, { headers: { Accept: 'application/vnd.github.raw' } }).catch(() => null);
+        if (r?.ok) readme = (await r.text()).slice(0, 12000);
+      }
+      const examples = DATA.projects.filter((x) => x.id !== p.id && x.short_description?.trim()).slice(0, 4).map((x) => x.short_description);
+      const { text } = await assistant({
+        action: 'descrever',
+        title: form.elements.title.value,
+        notes: desc.value,
+        tags: chosen.map((t) => t.name),
+        readme,
+        examples,
+      });
+      aiBefore = desc.value;
+      desc.value = text;
+      desc.dispatchEvent(new Event('input', { bubbles: true }));
+      aiUndo.hidden = false;
+      aiStatus.textContent = 'Pronto. Ajuste o texto se quiser.';
+    } catch (err) {
+      aiStatus.textContent = '';
+      toast(errorMessage(err), 'error');
+    } finally {
+      aiBtn.disabled = false;
+    }
+  };
+  aiUndo.onclick = () => {
+    const desc = $('#drawer-form').elements.short_description;
+    desc.value = aiBefore ?? '';
+    desc.dispatchEvent(new Event('input', { bubbles: true }));
+    aiUndo.hidden = true;
+    aiStatus.textContent = 'Texto anterior de volta.';
+  };
+
+  // Sugestões de tags (tópicos e linguagens do GitHub): um clique cria e adiciona
+  const sugBox = $('#tag-gh-suggest');
+  const drawSuggestGh = () => {
+    const left = ghSuggest.filter((n) => !chosen.some((t) => normalizeText(t.name) === normalizeText(n)));
+    sugBox.hidden = !left.length;
+    sugBox.innerHTML = left.length ? `<span class="muted">Sugeridas pelo GitHub:</span>${left.map((n) => `<button type="button" data-suggest="${esc(n)}">+ ${esc(n)}</button>`).join('')}` : '';
+  };
+  sugBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-suggest]');
+    if (!b) return;
+    createTag(b.dataset.suggest);
+    redraw();
+    drawSuggestGh();
+  });
+  $('#tag-chips').addEventListener('click', () => setTimeout(drawSuggestGh));
+  drawSuggestGh();
+
+  // Atualizar do GitHub: só aparece quando o projeto tem o link de um repositório
+  const ghLink = () => links.some((l) => /github\.com\/[\w.-]+\/[\w.-]+/i.test(l.url || ''));
+  const syncRow = $('#gh-sync-row');
+  const showSync = () => { syncRow.hidden = !ghLink(); };
+  repLinks.addEventListener('input', showSync);
+  repLinks.addEventListener('click', () => setTimeout(showSync));
+  showSync();
+  $('#gh-sync').onclick = async () => {
+    const btn = $('#gh-sync');
+    const status = $('#gh-sync-status');
+    const coverInput = $('#drawer-body input[name="cover_url"]');
+    const coverBox = coverInput.closest('[data-upload]');
+    btn.disabled = true;
+    const ctrl = new AbortController();
+    drawerCtx.onClose = () => ctrl.abort();
+    try {
+      const { syncFromGitHub } = await import('./github-import.js');
+      const res = await syncFromGitHub(
+        { links, media, cover_url: coverInput.value },
+        { upload: (file, o) => db.upload(file, 'projetos', 'image/*,video/*', o), confirm: confirmDialog },
+        { say: (m) => { status.textContent = m; }, signal: ctrl.signal },
+      );
+      if (!res) { status.textContent = 'Nada foi alterado.'; return; }
+      if (res.unchanged) {
+        status.textContent = 'Já está igual ao repositório.';
+      } else {
+        media.splice(0, media.length, ...res.media);
+        if (res.cover_url !== coverInput.value) setUpload(coverBox, res.cover_url, 'image');
+        drawerDirty = true;
+        drawMedia();
+        queueDraft();
+        status.textContent = `Atualizado: ${res.summary}. Salve o projeto para levar ao site.`;
+        toast('Mídias atualizadas do GitHub');
+      }
+      if (res.skipped?.length) toast(`Ficaram de fora: ${res.skipped.join('; ')}.`, 'error');
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      status.textContent = '';
+      toast(errorMessage(err), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  // Rascunho automático (no navegador): guardado a cada mudança, apagado ao
+  // salvar ou ao fechar a gaveta. Só sobra se a aba fechar no meio da edição.
+  draftKeyOpen = draftKey;
+  draftSaver = () => {
+    if (!drawerDirty || !$('#drawer-form input[name="title"]')) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        at: Date.now(),
+        fields: readFields($('#drawer-form'), PROJECT_FIELDS),
+        media,
+        links,
+        chosen: chosen.map(({ id, name, color }) => ({ id, name, color })),
+        suggest: ghSuggest,
+      }));
+    } catch { /* armazenamento cheio: segue sem rascunho */ }
+  };
+  if (savedDraft) {
+    $('#draft-restore').onclick = () => {
+      const d = savedDraft;
+      editProject(
+        { ...p, ...d.fields, publish_at: fromLocalInput(d.fields.publish_at), media: d.media, links: d.links },
+        { ...opts, chosen: d.chosen, suggest: d.suggest, restored: true },
+      );
+      toast('Alterações recuperadas. Confira e salve.');
+    };
+    $('#draft-drop').onclick = () => {
+      clearDraft(draftKey);
+      // arquivos enviados naquela edição e nunca salvos saem do storage
+      cleanupFiles([...(savedDraft.media || []).flatMap((m) => [m.url, m.poster]), savedDraft.fields?.cover_url]);
+      $('#draft-banner').remove();
+    };
+  }
+  if (opts.imported || opts.restored) { drawerDirty = true; queueDraft(); }
 }
 
-// Importar do GitHub: o código só é baixado quando o botão é usado
+// ---------------------------------------------------------------------
+//  Rascunho automático do editor de projeto
+// ---------------------------------------------------------------------
+let draftSaver = null;  // grava o rascunho do projeto aberto (definido em editProject)
+let draftKeyOpen = '';  // chave do rascunho do projeto aberto
+let draftTimer = 0;
+function readDraft(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem(key));
+    return d?.fields && Array.isArray(d.media) ? d : null;
+  } catch { return null; }
+}
+const clearDraft = (key) => { clearTimeout(draftTimer); localStorage.removeItem(key); };
+function queueDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => draftSaver?.(), 500);
+}
+['input', 'change', 'click', 'drop'].forEach((type) => $('#drawer-form').addEventListener(type, () => queueDraft()));
+// fechar a aba: grava na hora (o timer pode não chegar a rodar)
+addEventListener('pagehide', () => draftSaver?.());
+document.addEventListener('visibilitychange', () => { if (document.hidden) draftSaver?.(); });
+
+// Importar do GitHub: gaveta com a lista dos seus repositórios. O código só é
+// baixado quando o botão é usado. Ao importar, o editor do projeto abre na
+// mesma gaveta, já preenchido; nada é salvo até você salvar.
 async function openGitHubImport() {
-  const { importFromGitHub } = await import('./github-import.js');
-  importFromGitHub({
+  const { repoBrowser } = await import('./github-import.js');
+  const browser = repoBrowser({
+    socials: DATA.socials,
     projects: DATA.projects,
     tags: DATA.tags,
-    upload: (file) => db.upload(file, 'projetos', 'image/*,video/*'),
+    upload: (file, opts) => db.upload(file, 'projetos', 'image/*,video/*', opts),
     discardUploads: () => cleanupFiles([...sessionUploads]),
     confirm: confirmDialog,
-    toast,
-    open: (project) => editProject(project, { title: 'Importado do GitHub', imported: true }),
+    onImported: ({ project, suggest, notes, uploaded }) => {
+      editProject(project, { title: 'Importado do GitHub', imported: true, suggest });
+      toast(`Importado: ${uploaded ? `${uploaded} arquivo${uploaded > 1 ? 's' : ''}` : 'sem arquivos'}. Revise e publique.`);
+      notes.forEach((n) => toast(n, 'error'));
+    },
   });
+  openDrawer({
+    title: 'Importar do GitHub',
+    body: browser.body,
+    saveLabel: 'Importar',
+    raw: true,
+    onSave: async () => {
+      drawerDirty = true; // a partir daqui há arquivos enviados: fechar pede confirmação
+      if (!(await browser.run())) drawerDirty = false;
+    },
+    onClose: () => browser.stop(),
+  });
+  browser.mount($('#drawer-body .gh-browser'));
 }
 
 // ---------------------------------------------------------------------

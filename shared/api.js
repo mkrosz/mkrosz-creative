@@ -100,5 +100,6 @@ export function escapeHtml(value = '') {
 // Só aceita http(s), mailto e data:image — evita javascript: vindo do banco.
 export function safeUrl(url = '') {
   const u = String(url || '').trim();
-  return /^(https?:|mailto:|data:image\/|\.{0,2}\/)/i.test(u) ? u : '#';
+  // blob: são arquivos criados pelo próprio navegador (prévias no painel)
+  return /^(https?:|mailto:|data:image\/|blob:|\.{0,2}\/)/i.test(u) ? u : '#';
 }

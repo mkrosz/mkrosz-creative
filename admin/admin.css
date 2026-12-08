@@ -270,13 +270,37 @@ select.input { appearance: none; padding-right: 36px; background-image: url("dat
 .confirm h2 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.035em; }
 .confirm__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 
-/* ---------- Importar do GitHub ---------- */
-.gh-import { width: min(500px, calc(100% - 32px)); }
-.gh-import p { margin: 0; line-height: 1.5; }
-.gh-import__field { display: grid; gap: 6px; margin-top: 18px; }
-.gh-import__status { margin-top: 12px !important; font-size: 14px; }
-.gh-import .form-error { margin-top: 12px; }
-.gh-import.is-busy .gh-import__field { opacity: .6; }
+/* ---------- Importar do GitHub (gaveta) ---------- */
+.gh-browser { display: grid; gap: 14px; }
+.gh-browser.is-busy .gh-list, .gh-browser.is-busy .gh-tools, .gh-browser.is-busy .gh-other, .gh-browser.is-busy .gh-user { opacity: .55; pointer-events: none; }
+.gh-user { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.gh-user__ask { flex: 1; display: grid; gap: 6px; }
+.gh-user__row { display: flex; gap: 8px; }
+.gh-user__row .input { flex: 1; }
+.gh-tools { display: flex; gap: 8px; }
+.gh-tools .search { flex: 1; }
+.gh-sort .input { min-height: 44px; }
+.gh-list { display: grid; gap: 8px; }
+.gh-repo { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); cursor: pointer; transition: border-color .15s, background .15s; }
+.gh-repo:hover { border-color: var(--line-strong); }
+.gh-repo.is-on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, var(--surface)); }
+.gh-repo input { margin-top: 3px; accent-color: var(--accent); }
+.gh-repo__main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.gh-repo__name { font-weight: 600; overflow-wrap: anywhere; }
+.gh-repo__desc { font-size: 13.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gh-repo__meta { font-size: 12px; color: var(--muted); }
+.gh-repo__badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.gh-more { justify-self: center; }
+.gh-other { display: grid; gap: 6px; }
+.gh-rules, .gh-status { margin: 0; }
+.gh-status { font-size: 14px; }
+.tag-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; }
+.tag-suggest button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 99px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tag-suggest button:hover { border-color: var(--accent); color: var(--accent); }
+.draft-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent); border-radius: 12px; background: color-mix(in oklab, var(--accent) 10%, transparent); font-size: 14px; }
+.draft-banner span { flex: 1; min-width: 200px; }
+.media-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.media-sync__status { font-size: 13px; }
 
 /* ---------- Editor de foto (antes do envio) ---------- */
 .photo-ed { width: min(760px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); color: var(--fg); box-shadow: 0 20px 50px -24px rgb(0 0 0 / .5); }
@@ -313,6 +337,14 @@ select.input { appearance: none; padding-right: 36px; background-image: url("dat
 .photo-ed__slider output { margin-left: auto; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
 .photo-ed__slider input { width: 100%; accent-color: var(--accent); }
 .photo-ed__foot { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+
+/* ---------- Preparar vídeo (antes do envio) ---------- */
+.video-ed__player { width: 100%; max-height: min(52dvh, 420px); border-radius: var(--radius); background: #000; }
+.video-ed__opts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.video-ed__opts .seg button { min-height: 32px; padding: 0 12px; }
+.video-ed__info { margin: 0; font-size: 13px; }
+.video-ed__progress { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.video-ed__progress i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .2s; }
 @media (max-width: 560px) {
   .photo-ed__box { gap: 12px; padding: 16px; }
   .photo-ed__stage { height: 36dvh; }
@@ -910,3 +942,9 @@ body.is-drag-sorting, body.is-drag-sorting * { cursor: grabbing !important; user
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E");
 }
 .proj-pick__empty { margin: 0; padding: 10px; font-size: 14px; color: var(--muted); }
+
+/* ---------- Preencher por link e descrição com IA (editor de projeto) ---------- */
+.fill-link { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.fill-link .search { flex: 1; }
+.ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.ai-row .i { width: 16px; height: 16px; }

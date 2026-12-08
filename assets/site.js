@@ -387,7 +387,8 @@ function initImageFallbacks() {
 initImageFallbacks();
 
 function coverOf(p) {
-  return p.cover_url || p.media?.find((m) => mediaKind(m) === 'image')?.url || '';
+  // capa → primeira imagem da galeria → capa de um vídeo da galeria
+  return p.cover_url || p.media?.find((m) => mediaKind(m) === 'image')?.url || p.media?.find((m) => m.poster)?.poster || '';
 }
 
 let portal = null; // buraco negro do destaque (portal.js)
@@ -757,7 +758,8 @@ function mediaHtml(m) {
       </div>
     </div>`;
   }
-  if (kind === 'video') return `<video src="${esc(safeUrl(m.url))}" controls playsinline preload="auto"></video>`;
+  // com capa (poster), a imagem aparece na hora enquanto o vídeo carrega
+  if (kind === 'video') return `<video src="${esc(safeUrl(m.url))}"${m.poster ? ` poster="${esc(safeUrl(m.poster))}"` : ''} controls playsinline preload="auto"></video>`;
   return `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.caption || '')}" decoding="async" ${current ? phAttrs(m.caption || current.title, current.accent_color, { seed: m.id || m.url }) : ''}>`;
 }
 
@@ -925,7 +927,7 @@ function thumbFor(m, p) {
   const kind = mediaKind(m);
   if (kind === 'image') return `<img src="${esc(safeUrl(m.url))}" alt="" loading="lazy" ${phAttrs('', p.accent_color, { seed: m.id || m.url })}>`;
   const yt = youtubeId(m.url);
-  const img = yt ? `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` : coverOf(p);
+  const img = yt ? `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` : m.poster || coverOf(p);
   return `<img src="${esc(imgSrc(img, '', p.accent_color, m.id || m.url))}" alt="" loading="lazy" ${phAttrs('', p.accent_color, { seed: m.id || m.url })}><span class="play">▶</span>`;
 }
 
