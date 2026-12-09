@@ -7,9 +7,18 @@
 //    imagem de capa (og:image) em base64. O navegador não consegue ler outros
 //    sites direto (CORS); por isso passa por aqui.
 //
-//  POST { action: 'descrever', title, notes, readme, tags, examples }
-//    Escreve a descrição curta do projeto com IA, no tom das descrições que
-//    você já tem (examples).
+//  POST { action: 'descrever', kind?, title, institution?, notes, readme, tags, examples }
+//    Escreve o texto seguindo o PADRÃO do tipo (veja PADROES): descrição curta
+//    do projeto (kind 'projeto', o padrão) ou a descrição da Trajetória
+//    (kind 'trabalho', 'curso' ou 'formacao'). Devolve { text, min, max }.
+//
+//  POST { action: 'certificado', image }
+//    Lê a imagem de um certificado/diploma (a 1ª página, já em JPEG) e devolve
+//    tipo, nome do curso, instituição, datas, link de validação e a descrição
+//    no padrão do tipo.
+//
+//  POST { action: 'post', title, description, tags, url, readme? }
+//    Escreve os textos para divulgar o projeto: { linkedin, instagram }.
 //
 //  POST { action: 'imagens', title, description, items: [{ id, image, caption }] }
 //    Olha as imagens (image = data:image/jpeg;base64,… já reduzida pelo painel)
@@ -151,29 +160,146 @@ async function readLink(raw: string) {
 // Quanto tempo esperar a IA antes de desistir (as funções do Supabase vão até 150 s)
 const AI_TIMEOUT = 120_000;
 
+// ---------------------------------------------------------------------
+//  PADRÕES DE TEXTO: cada tipo tem tamanho e estrutura fixos, para os textos
+//  do portfólio ficarem parecidos entre si (o painel mostra o mesmo limite).
+// ---------------------------------------------------------------------
+const PADROES: Record<string, { min: number; max: number; what: string; rules: string[] }> = {
+  projeto: {
+    min: 220, max: 280, what: 'a descrição curta de um projeto do portfólio',
+    rules: [
+      'Exatamente 2 frases.',
+      '1ª frase: o que é o projeto e para quem é (ou que problema resolve).',
+      '2ª frase: o que foi feito (papel, processo ou tecnologia principal) e o resultado ou diferencial.',
+    ],
+  },
+  trabalho: {
+    min: 200, max: 260, what: 'o que um cargo exige, na linha do tempo profissional',
+    rules: [
+      'Exatamente 2 frases, na 1ª pessoa, sem começar com "Eu".',
+      '1ª frase: as principais responsabilidades no cargo e na empresa.',
+      '2ª frase: os conhecimentos e ferramentas usados no dia a dia.',
+    ],
+  },
+  curso: {
+    min: 180, max: 240, what: 'o que a pessoa aprendeu e aplicou num curso com certificado',
+    rules: [
+      'Exatamente 2 frases, na 1ª pessoa, sem começar com "Eu".',
+      '1ª frase: os temas principais que o curso ensinou.',
+      '2ª frase: como isso é aplicado nos projetos ou no trabalho.',
+    ],
+  },
+  formacao: {
+    min: 200, max: 260, what: 'o que a pessoa estuda/estudou numa formação (graduação, técnico, pós)',
+    rules: [
+      'Exatamente 2 frases, na 1ª pessoa, sem começar com "Eu".',
+      '1ª frase: o foco da formação e as competências principais.',
+      '2ª frase: como isso aparece nos projetos ou no trabalho.',
+    ],
+  },
+};
+const padraoDe = (kind: unknown) => PADROES[String(kind || 'projeto')] || PADROES.projeto;
+const padraoTexto = (kind: unknown) => {
+  const p = padraoDe(kind);
+  return [
+    `Escreva ${p.what}, em português do Brasil, com ${p.min} a ${p.max} caracteres (contando espaços).`,
+    ...p.rules,
+    'Sem exageros, sem emojis, sem hashtags, sem aspas, sem listas.',
+    'Use só as informações recebidas; não invente números, clientes, notas ou prêmios.',
+  ].join('\n');
+};
+
 async function describe(input: Record<string, unknown>) {
-  if (!AI_KEY) throw new Friendly('Falta a chave da IA (segredo AI_KEY no Supabase). Veja o README, em "Atualização automática (GitHub Actions)".');
   const clip = (v: unknown, n: number) => String(v || '').slice(0, n);
+  const kind = PADROES[String(input.kind || '')] ? String(input.kind) : 'projeto';
+  const p = padraoDe(kind);
   const examples = (Array.isArray(input.examples) ? input.examples : []).map((e) => clip(e, 400)).filter(Boolean).slice(0, 5);
   const tags = (Array.isArray(input.tags) ? input.tags : []).map((t) => clip(t, 40)).slice(0, 12);
   const system = [
-    'Você escreve a descrição curta de projetos para o portfólio de um designer UX/UI e gráfico brasileiro.',
-    'Escreva em português do Brasil, em 1 a 3 frases, com no máximo 280 caracteres.',
-    'Diga o que é o projeto, para quem é e o principal resultado ou diferencial. Sem exageros, sem emojis, sem hashtags, sem aspas.',
-    'Use só as informações recebidas; não invente números, clientes ou prêmios.',
-    examples.length ? 'Siga o tom e o tamanho destas descrições que a pessoa já escreveu:\n- ' + examples.join('\n- ') : '',
-    'Responda só com o texto da descrição.',
+    'Você escreve os textos do portfólio de um designer UX/UI e gráfico brasileiro.',
+    padraoTexto(kind),
+    examples.length ? 'Use como referência de tom (não de tamanho) estes textos que a pessoa já tem:\n- ' + examples.join('\n- ') : '',
+    'Responda só com o texto.',
   ].filter(Boolean).join('\n');
+  const labels: Record<string, string> = { projeto: 'Nome do projeto', trabalho: 'Cargo', curso: 'Nome do curso', formacao: 'Curso / formação' };
   const user = [
-    `Nome do projeto: ${clip(input.title, 200) || '(sem nome)'}`,
+    `${labels[kind]}: ${clip(input.title, 200) || '(sem nome)'}`,
+    input.institution ? `${kind === 'trabalho' ? 'Empresa' : 'Instituição'}: ${clip(input.institution, 200)}` : '',
+    input.period ? `Período: ${clip(input.period, 80)}` : '',
     tags.length ? `Tags: ${tags.join(', ')}` : '',
-    input.notes ? `Anotações / descrição atual:\n${clip(input.notes, 2000)}` : '',
+    input.notes ? `Anotações / texto atual (reescreva no padrão, mantendo os fatos):\n${clip(input.notes, 2000)}` : '',
     input.readme ? `README do repositório:\n${clip(input.readme, 12000)}` : '',
   ].filter(Boolean).join('\n\n');
 
-  const text = (await chat([{ role: 'system', content: system }, { role: 'user', content: user }])).replace(/^["“\s]+|["”\s]+$/g, '').trim();
+  const messages: { role: string; content: string }[] = [{ role: 'system', content: system }, { role: 'user', content: user }];
+  const clean = (t: string) => t.replace(/^["“\s]+|["”\s]+$/g, '').replace(/\s+/g, ' ').trim();
+  let text = clean(await chat(messages));
+  // fora do tamanho: pede um ajuste (uma vez)
+  if (text && (text.length < p.min - 20 || text.length > p.max)) {
+    messages.push({ role: 'assistant', content: text }, { role: 'user', content: `Ficou com ${text.length} caracteres. Reescreva com ${p.min} a ${p.max} caracteres, mesma estrutura. Responda só com o texto.` });
+    const again = clean(await chat(messages));
+    if (again && Math.abs(again.length - (p.min + p.max) / 2) < Math.abs(text.length - (p.min + p.max) / 2)) text = again;
+  }
   if (!text) throw new Friendly('A IA não devolveu texto. Tente de novo.');
-  return { text };
+  return { text, min: p.min, max: p.max };
+}
+
+// ---------------------------------------------------------------------
+//  Certificado / diploma: lê a imagem e preenche a Trajetória
+// ---------------------------------------------------------------------
+async function readCertificate(input: Record<string, unknown>) {
+  const system = [
+    'Você lê certificados e diplomas (em português ou outro idioma) para preencher a linha do tempo do portfólio de um designer brasileiro.',
+    'Extraia só o que está escrito na imagem. Campo que não aparece = null. Não invente datas.',
+    'Responda só com JSON:',
+    '{"tipo": "curso" | "formacao", "titulo": "nome do curso/formação", "instituicao": "quem emitiu", "inicio": "AAAA-MM-DD" | null, "conclusao": "AAAA-MM-DD" | null, "carga_horaria": "40 horas" | null, "link_validacao": "https://..." | null, "conteudo": "temas/disciplinas que o certificado lista" | null, "descricao": "..."}',
+    '"tipo": "formacao" para graduação, técnico, tecnólogo, pós, MBA, mestrado; "curso" para o resto.',
+    'Data só com mês/ano: use o dia 01. Só o ano: null.',
+    '"descricao": siga este padrão:\n' + padraoTexto('curso'),
+    'Para formação, use na descrição a mesma ideia: foco da formação e como aparece nos projetos.',
+  ].join('\n');
+  const out = parseJson(await chat([
+    { role: 'system', content: system },
+    { role: 'user', content: [{ type: 'text', text: 'Certificado:' }, imagePart(input.image)] },
+  ], { maxTokens: 1024, temperature: 0.2 })) as Record<string, unknown>;
+  const date = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  const link = String(out.link_validacao || '');
+  return {
+    kind: out.tipo === 'formacao' ? 'formacao' : 'curso',
+    title: clipText(out.titulo, 200) || null,
+    institution: clipText(out.instituicao, 200) || null,
+    start_date: date(out.inicio),
+    end_date: date(out.conclusao),
+    hours: clipText(out.carga_horaria, 40) || null,
+    credential_url: /^https?:\/\/[^\s]+$/i.test(link) ? link.replace(/^http:/i, 'https:') : null,
+    description: clipText(out.descricao, 400) || null,
+  };
+}
+
+// ---------------------------------------------------------------------
+//  Textos para divulgar o projeto (LinkedIn e Instagram)
+// ---------------------------------------------------------------------
+async function writePost(input: Record<string, unknown>) {
+  const tags = (Array.isArray(input.tags) ? input.tags : []).map((t) => clipText(t, 40)).slice(0, 12);
+  const system = [
+    'Você escreve posts para um designer UX/UI e gráfico brasileiro divulgar um projeto do portfólio. Português do Brasil, 1ª pessoa, tom profissional e próximo. Não invente números, clientes ou resultados.',
+    'Responda só com JSON: {"linkedin": "...", "instagram": "..."}',
+    'LINKEDIN (700 a 1200 caracteres): 1ª linha curta que prende a atenção; depois 2 ou 3 parágrafos curtos (contexto ou problema → o que eu fiz e como → resultado ou aprendizado); depois a linha "Veja o projeto completo: URL" com a URL recebida; por fim 3 a 5 hashtags. Sem emojis. Parágrafos separados por linha em branco.',
+    'INSTAGRAM (350 a 800 caracteres): 1ª linha curta que prende a atenção; um resumo do projeto em 2 a 4 frases; a frase "Projeto completo no link da bio."; por fim 6 a 10 hashtags. No máximo 2 emojis. Não coloque a URL (no Instagram o link não abre).',
+  ].join('\n');
+  const user = [
+    `Projeto: ${clipText(input.title, 200)}`,
+    input.description ? `Descrição: ${clipText(input.description, 800)}` : '',
+    tags.length ? `Tags: ${tags.join(', ')}` : '',
+    `URL: ${clipText(input.url, 300)}`,
+    input.readme ? `README (contexto): ${clipText(input.readme, 6000)}` : '',
+  ].filter(Boolean).join('\n');
+  const out = parseJson(await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens: 2048, temperature: 0.7 })) as Record<string, unknown>;
+  const keep = (v: unknown, n: number) => String(v || '').replace(/\r/g, '').trim().slice(0, n);
+  const linkedin = keep(out.linkedin, 3000);
+  const instagram = keep(out.instagram, 2200);
+  if (!linkedin && !instagram) throw new Friendly('A IA não devolveu os textos. Tente de novo.');
+  return { linkedin, instagram };
 }
 
 // Conversa com a IA (formato de chat da OpenAI) e devolve o texto da resposta
@@ -283,6 +409,8 @@ Deno.serve(async (req) => {
     if (input.action === 'descrever') return reply(await describe(input));
     if (input.action === 'imagens') return reply(await describeImages(input));
     if (input.action === 'tags') return reply(await suggestTags(input));
+    if (input.action === 'certificado') return reply(await readCertificate(input));
+    if (input.action === 'post') return reply(await writePost(input));
     return reply({ error: 'Ação desconhecida.' }, 400);
   } catch (err) {
     if (err instanceof Friendly) return reply({ error: err.message }, 400);

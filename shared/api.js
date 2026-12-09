@@ -103,3 +103,48 @@ export function safeUrl(url = '') {
   // blob: são arquivos criados pelo próprio navegador (prévias no painel)
   return /^(https?:|mailto:|data:image\/|blob:|\.{0,2}\/)/i.test(u) ? u : '#';
 }
+
+// ---------------------------------------------------------------------
+//  Estatísticas: só contadores por dia (sem cookies, sem dados pessoais).
+//  Não conta robôs, nem você (o painel marca este navegador ao entrar),
+//  nem o site rodando no computador (localhost).
+// ---------------------------------------------------------------------
+const NO_TRACK = 'pf-no-track';
+function shouldTrack() {
+  if (!isConfigured || navigator.webdriver) return false;
+  if (/bot|crawl|spider|lighthouse|headless|preview/i.test(navigator.userAgent)) return false;
+  if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return false;
+  try { return localStorage.getItem(NO_TRACK) !== '1'; } catch { return true; }
+}
+export function track(kind, ref = '') {
+  if (!shouldTrack()) return;
+  fetch(`${SUPABASE_URL}/rest/v1/rpc/track`, {
+    method: 'POST',
+    keepalive: true, // clique num link que sai do site: a contagem não se perde
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_kind: kind, p_ref: String(ref || '') }),
+  }).catch(() => {});
+}
+// uma vez por chave: por dia (visita) ou por aba aberta (projeto, certificado)
+export function trackOnce(kind, ref = '', scope = 'session') {
+  const key = `pf-t:${kind}:${ref}`;
+  const store = scope === 'day' ? localStorage : sessionStorage;
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    if (store.getItem(key) === (scope === 'day' ? today : '1')) return;
+    store.setItem(key, scope === 'day' ? today : '1');
+  } catch { /* modo privado: conta assim mesmo */ }
+  track(kind, ref);
+}
+// De onde veio a visita: nome curto do site (google, linkedin…) ou "direto"
+export function visitOrigin() {
+  let host = '';
+  try { host = document.referrer ? new URL(document.referrer).hostname.replace(/^(www|m|l|lm)\./, '') : ''; } catch { /* */ }
+  if (!host || host === location.hostname) return 'direto';
+  const known = [['google', 'google'], ['bing', 'bing'], ['linkedin', 'linkedin'], ['lnkd.in', 'linkedin'], ['instagram', 'instagram'], ['facebook', 'facebook'],
+    ['whatsapp', 'whatsapp'], ['wa.me', 'whatsapp'], ['t.co', 'x'], ['twitter', 'x'], ['x.com', 'x'], ['github', 'github'], ['behance', 'behance'], ['dribbble', 'dribbble'],
+    ['duckduckgo', 'duckduckgo'], ['yahoo', 'yahoo']];
+  const hit = known.find(([k]) => host.includes(k));
+  return (hit ? hit[1] : host).toLowerCase().slice(0, 64);
+}
+export const NO_TRACK_KEY = NO_TRACK;

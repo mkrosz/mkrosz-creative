@@ -390,3 +390,131 @@ export async function shareCard({ title, site = '', cover = '', color = '' }) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
   return new File([blob], 'compartilhar.jpg', { type: 'image/jpeg' });
 }
+
+// ---------------------------------------------------------------------
+//  Certificado para a IA: a 1ª página de um PDF (ou a imagem) em JPEG
+// ---------------------------------------------------------------------
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build';
+export async function certificateImage(src) {
+  const isPdf = /\.pdf(\?|#|$)/i.test(src) || src.startsWith('data:application/pdf');
+  if (!isPdf) return aiThumb(src, 1400);
+  const pdfjs = await import(`${PDFJS}/pdf.min.mjs`);
+  pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS}/pdf.worker.min.mjs`;
+  const doc = await pdfjs.getDocument({ url: src.split('#')[0] }).promise;
+  try {
+    const page = await doc.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(3, 1400 / Math.max(base.width, base.height)) });
+    const c = document.createElement('canvas');
+    c.width = Math.round(viewport.width);
+    c.height = Math.round(viewport.height);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport }).promise;
+    return c.toDataURL('image/jpeg', 0.85);
+  } finally {
+    doc.destroy();
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Carrossel para os posts (1080×1350, JPEG — o Instagram só aceita JPEG):
+//  capa com o nome do projeto → imagens da galeria → "veja o projeto".
+// ---------------------------------------------------------------------
+export async function postSlides({ title, site = '', url = '', color = '', cover = '', images = [] }) {
+  const W = 1080, H = 1350;
+  const accent = /^#[0-9a-f]{6}$/i.test(color) ? color : '#2f7bff';
+  const font = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif';
+  const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
+  const toFile = (c, i) => new Promise((r) => c.toBlob((b) => r(new File([b], `slide-${i}.jpg`, { type: 'image/jpeg' })), 'image/jpeg', 0.88));
+  const coverFit = (g, img, x, y, w, h) => {
+    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    g.drawImage(img, x + (w - img.naturalWidth * k) / 2, y + (h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+  };
+  const wrap = (g, text, max) => {
+    const out = []; let line = '';
+    for (const w of String(text).split(/\s+/)) {
+      const t = line ? `${line} ${w}` : w;
+      if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  const files = [];
+
+  // 1. capa
+  {
+    const [c, g] = canvas();
+    g.fillStyle = '#01040c'; g.fillRect(0, 0, W, H);
+    // a capa vai até 74% da altura e o degradê termina exatamente ali (sem emenda)
+    if (cover) { try { g.save(); g.beginPath(); g.rect(0, 0, W, H * 0.74); g.clip(); coverFit(g, await loadImage(cover), 0, 0, W, H * 0.74); g.restore(); } catch { /* sem capa */ } }
+    const fade = g.createLinearGradient(0, H * 0.36, 0, H * 0.74);
+    fade.addColorStop(0, 'rgba(1,4,12,0)'); fade.addColorStop(1, '#01040c');
+    g.fillStyle = fade; g.fillRect(0, 0, W, H);
+    const glow = g.createRadialGradient(W * 0.15, H, 10, W * 0.15, H, 760);
+    glow.addColorStop(0, `${accent}66`); glow.addColorStop(1, `${accent}00`);
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.textBaseline = 'top';
+    g.fillStyle = accent; g.font = `600 30px ${font}`;
+    g.fillText((site || 'Portfólio').toUpperCase(), 80, H - 470);
+    let size = 96, lines;
+    for (; ; size -= 6) { g.font = `700 ${size}px ${font}`; lines = wrap(g, title || 'Projeto', W - 160); if (lines.length <= 3 || size <= 52) break; }
+    lines = lines.slice(0, 3);
+    g.fillStyle = '#fff';
+    lines.forEach((l, i) => g.fillText(l, 80, H - 420 + i * size * 1.1));
+    g.fillStyle = accent; g.fillRect(80, H - 110, 110, 7);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `500 28px ${font}`;
+    g.fillText('Arraste para ver →', W - 80 - g.measureText('Arraste para ver →').width, H - 122);
+    files.push(await toFile(c, 1));
+  }
+
+  // 2. imagens da galeria (até 8): imagem inteira sobre um fundo desfocado dela mesma
+  for (const it of images.slice(0, 8)) {
+    let img;
+    try { img = await loadImage(it.src); } catch { continue; }
+    const [c, g] = canvas();
+    g.fillStyle = '#01040c'; g.fillRect(0, 0, W, H);
+    g.filter = 'blur(48px) brightness(.45) saturate(1.2)';
+    coverFit(g, img, -80, -80, W + 160, H + 160);
+    g.filter = 'none';
+    const pad = 64, capH = it.caption ? 150 : 0;
+    const k = Math.min((W - pad * 2) / img.naturalWidth, (H - pad * 2 - capH) / img.naturalHeight);
+    const w = img.naturalWidth * k, h = img.naturalHeight * k;
+    const x = (W - w) / 2, y = (H - capH - h) / 2;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 40; g.shadowOffsetY = 16;
+    g.beginPath(); g.roundRect(x, y, w, h, 18); g.fillStyle = '#000'; g.fill();
+    g.restore();
+    g.save(); g.beginPath(); g.roundRect(x, y, w, h, 18); g.clip(); g.drawImage(img, x, y, w, h); g.restore();
+    if (it.caption) {
+      g.fillStyle = '#fff'; g.font = `600 40px ${font}`; g.textBaseline = 'top';
+      const l = wrap(g, it.caption, W - 160).slice(0, 2);
+      l.forEach((t, i) => g.fillText(t, (W - g.measureText(t).width) / 2, H - capH - 10 + i * 50));
+    }
+    files.push(await toFile(c, files.length + 1));
+  }
+
+  // 3. final: chamada para o projeto completo
+  {
+    const [c, g] = canvas();
+    const bg = g.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#01040c'); bg.addColorStop(1, '#071430');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const glow = g.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, 640);
+    glow.addColorStop(0, `${accent}55`); glow.addColorStop(1, `${accent}00`);
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.textBaseline = 'top'; g.fillStyle = '#fff';
+    g.font = `700 76px ${font}`;
+    const head = wrap(g, 'Veja o projeto completo', W - 200);
+    head.forEach((t, i) => g.fillText(t, (W - g.measureText(t).width) / 2, H / 2 - 150 + i * 86));
+    const host = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    g.fillStyle = accent; g.font = `600 38px ${font}`;
+    g.fillText(host, (W - g.measureText(host).width) / 2, H / 2 + 60);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `500 30px ${font}`;
+    const s = site || '';
+    g.fillText(s, (W - g.measureText(s).width) / 2, H - 140);
+    files.push(await toFile(c, files.length + 1));
+  }
+  return files;
+}

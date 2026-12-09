@@ -239,6 +239,7 @@ Depois de configurado, você não precisa mais rodar nada no computador quando o
 | **Backup do Supabase** (`backup.yml`) | todo dia, 3h | Backup completo (banco + arquivos), como explicado acima; na segunda deixa só o mais recente. |
 | **Links quebrados** (`links.yml`) | toda segunda, 9h | Confere os links dos projetos, redes, certificados e as mídias do storage. Link que sumiu (404) ou site que não existe mais vira um aviso em **Alertas**. Sites que bloqueiam robôs (LinkedIn) só aparecem no log. |
 | **Desempenho** (`lighthouse.yml`) | push que mexe no site (`index.html`, `assets/`, `shared/`) | Roda o Lighthouse 3 vezes (celular) e compara com a última vez. Nota que caiu 5 pontos ou mais, ou ficou abaixo de 80 → **Alertas**; notas que mudaram → **Sistema**. |
+| **Rotina diária** (`rotina.yml`) | todo dia, 7h | Lembra dos rascunhos parados (a cada 14 dias) e dos posts esperando aprovação, apaga estatísticas com mais de 12 meses, manda o **resumo da semana** na segunda e renova a conexão com o Instagram. |
 | **Otimizar imagens** (`imagens.yml`) | só à mão (Run workflow) | Converte para WebP as imagens antigas e pesadas (PNG/JPG acima de 200 KB) e aponta o banco para elas; os originais ficam no storage. Sem marcar **aplicar**, só lista o que mudaria. |
 | **Versão** (`versao.yml`) | commit com título `vX.Y.Z: o que mudou` | Cria a tag e a **Release** no GitHub com o que entrou desde a anterior, atualiza o `CHANGELOG.md` e avisa em **Sistema**. O CHANGELOG é um commit do robô: rode `git pull` antes do próximo push. |
 
@@ -254,6 +255,36 @@ Segredos (**Settings → Secrets and variables → Actions → New repository se
 | `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → **Create API key** (grátis). É a chave da descrição com IA; vai só para o Supabase, nunca para o site. |
 
 **Trocar a IA no futuro** (por uma paga, por exemplo): a função usa o formato de chat da OpenAI, que quase todos os serviços aceitam. Em **Settings → Secrets and variables → Actions → Variables**, crie `AI_URL` (endereço de *chat/completions* do serviço) e `AI_MODEL` (nome do modelo), troque o valor do segredo `GEMINI_API_KEY` pela chave do serviço novo e rode o workflow. O código não muda. Sem essas variáveis, usa o Gemini com o modelo `gemini-flash-latest` (sempre o Flash mais novo).
+
+### Conectar o LinkedIn e o Instagram (Divulgação)
+
+Cada rede pede um "app" de desenvolvedor seu (grátis). É feito uma vez só; depois é só clicar em **Conectar** no painel. O endereço de retorno é o mesmo para os dois, trocando o final:
+
+```
+https://SEU-PROJETO.supabase.co/functions/v1/social/callback/linkedin
+https://SEU-PROJETO.supabase.co/functions/v1/social/callback/instagram
+```
+
+**LinkedIn**
+
+1. Em [linkedin.com/developers/apps](https://www.linkedin.com/developers/apps) → **Create app** (pede uma página de empresa no LinkedIn: pode criar uma simples com o seu nome).
+2. Na aba **Products**, adicione **Share on LinkedIn** e **Sign In with LinkedIn using OpenID Connect**.
+3. Na aba **Auth**, em *Authorized redirect URLs*, cole o endereço `…/callback/linkedin`.
+4. Copie o **Client ID** e o **Client Secret** para os segredos do GitHub `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET`.
+
+O LinkedIn pede para conectar de novo a cada 60 dias: a rotina diária avisa 7, 3 e 1 dia antes.
+
+**Instagram** (a conta precisa ser **profissional**: Criador de conteúdo ou Empresa — no app, *Configurações → Tipo de conta*; é grátis e não muda nada para quem segue)
+
+1. Em [developers.facebook.com/apps](https://developers.facebook.com/apps) → **Criar app** → tipo **Empresa** (ou "Outro").
+2. Adicione o produto **Instagram** → **API com login do Instagram**.
+3. Em *Configurar login de empresa do Instagram*, cole o endereço `…/callback/instagram` como URL de redirecionamento.
+4. Em **Funções do app → Testadores do Instagram**, adicione a sua conta e aceite o convite no Instagram (*Configurações → Apps e sites*). Assim o app funciona para você sem precisar de revisão da Meta.
+5. Copie o **ID do app do Instagram** e a **Chave secreta do app do Instagram** para os segredos `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`.
+
+A conexão do Instagram vale 60 dias e a rotina diária renova sozinha.
+
+Depois de criar os segredos, rode **Actions → Supabase: banco e funções → Run workflow** (ou faça qualquer push em `supabase/`): ele manda as chaves para o Supabase e publica a função `social`.
 
 ## Usando o painel
 
@@ -272,6 +303,21 @@ Segredos (**Settings → Secrets and variables → Actions → New repository se
 Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **editor de foto**: corte numa proporção (Original, 1:1, 4:3, 4:5, 16:9, 9:16 — cada campo já abre na proporção em que a foto aparece no site), arraste e dê zoom para enquadrar, gire, espelhe e ajuste brilho, contraste e saturação. **Enviar sem editar** manda o arquivo como está; na galeria, cancelar pula só aquela foto. PNG e WebP continuam com o fundo transparente; o arquivo final tem no máximo 2560 px no maior lado. GIF e vídeo vão direto, sem editor. Depois de enviada, a foto pode ser editada de novo pelo **lápis** (na galeria do projeto e nos campos de imagem): o editor reabre a foto **original** com os ajustes como você deixou, então dá para mudar ou desfazer tudo (o original fica guardado junto, e o endereço da foto leva os ajustes depois do `#ed=`). Fotos editadas antes dessa versão reabrem a partir da versão editada.
 
 **Mídias mais leves, sem fazer nada:** toda foto JPG ou PNG enviada vira **WebP** com no máximo 2560 px (fica com o original se o WebP não sair menor; GIF e AVIF vão como estão). Ao enviar um **vídeo** para a galeria, abre a janela **Preparar vídeo**: pause no quadro que você quer como **capa** (a imagem que o site mostra até o vídeo carregar), escolha o tamanho (**720p**, **1080p** ou o original) e se quer **tirar o som**. **Comprimir e enviar** recodifica em MP4 no próprio navegador (Chrome, Edge ou Safari atual; usa a placa de vídeo, então é rápido); **Enviar sem comprimir** manda como está, só com a capa. Se o vídeo comprimido não sair menor, vai o original.
+
+**Textos no padrão:** cada tipo de texto tem tamanho e estrutura fixos, para tudo ficar parecido. Embaixo do campo aparece um medidor (verde dentro do padrão). **Padronizar com IA** reescreve o texto que já existe no padrão, mantendo os fatos (dá para desfazer).
+
+| Texto | Tamanho | Estrutura (2 frases) |
+| ----- | ------- | -------------------- |
+| Descrição do projeto | 220–280 caracteres | o que é e para quem → o que foi feito e o resultado |
+| Trabalho | 200–260 | responsabilidades no cargo → conhecimentos e ferramentas do dia a dia |
+| Curso | 180–240 | o que o curso ensinou → como aplico nos projetos ou no trabalho |
+| Formação | 200–260 | foco da formação → como aparece nos projetos ou no trabalho |
+
+**Certificado preenche a Trajetória:** num curso ou formação, envie o certificado/diploma (imagem ou PDF). A IA lê e preenche o que estiver vazio: tipo (curso ou formação), nome, instituição, datas, link de validação e a descrição já no padrão. Mostra o que preencheu, a carga horária e tem **Desfazer**. **Preencher pelo certificado** faz de novo num item que já tem o arquivo.
+
+**Estatísticas:** visitas por dia (ou por semana em 12 meses), de onde vieram (Google, LinkedIn, direto…), **projetos mais vistos** com cliques nos links e compartilhamentos, e certificados mais vistos, comparando com o período anterior. Sem cookies e sem dados pessoais: o site guarda só contadores por dia. Não contam robôs, o site rodando no seu computador, nem as suas visitas (o navegador onde você entra no painel fica marcado; dá para mudar na própria página). Os números ficam guardados **12 meses** e o mais antigo é apagado sozinho todo dia; **Apagar estatísticas agora** zera tudo.
+
+**Divulgação (LinkedIn e Instagram, com aprovação):** ao publicar um projeto pela primeira vez, a IA escreve o post de cada rede no padrão dela (LinkedIn 700–1200 caracteres com o link do projeto; Instagram 350–800 com "link da bio" e hashtags) e o painel monta o **carrossel** 1080×1350 (capa com o nome, as imagens da galeria e um final "Veja o projeto completo"). Tudo fica em **Divulgação → Para aprovar**: edite o texto se quiser e clique em **Aprovar e publicar**. **Nada vai para as redes sem esse clique.** Publicado, o link do post entra sozinho no projeto (vira um botão no site) e chega uma notificação. Para um projeto que já estava no ar, use **Criar posts de um projeto**. Sem as contas conectadas, dá para usar **Copiar texto** e postar à mão.
 
 **Notificações:** o sino no canto do painel (em todas as telas) abre um painel lateral com duas abas. **Sistema**: o que aconteceu (projeto criado, publicado, agendado que entrou no ar, importado do GitHub, banco atualizado, nova versão, notas do Lighthouse, IA que parou…). **Alertas**: o que pede atenção (backup ou atualização do banco que falhou, links quebrados, desempenho que caiu). O número no sino mostra as não lidas (vermelho quando há alerta); abrir a aba marca como lidas. Notificações lidas somem sozinhas depois de 60 dias.
 

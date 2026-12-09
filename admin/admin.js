@@ -10,6 +10,7 @@ import { PLATFORMS, platformIcon, guessPlatform } from '../shared/platforms.js';
 import { injectLogo } from '../shared/logo.js';
 import { useBrandLogos, logoImgs } from '../shared/brand.js';
 import { setupNotifications } from './notifications.js';
+import { PADROES, attachMeter } from './text-standards.js';
 
 injectLogo(); // o gato do mkrosz (menu lateral e login)
 // Login: a logo de Identidade (clara/escura conforme o tema) no lugar do gato
@@ -114,8 +115,9 @@ const db = {
       const tags = DATA.tags.filter((t) => payload.tag_ids.includes(t.id));
       return db.saveRow('projects', { ...payload, slug: payload.slug || payload.title, tags });
     }
-    check(await sb.rpc('save_project', { payload }));
+    const id = check(await sb.rpc('save_project', { payload }));
     DATA.projects = await db.loadProjects(); // recarrega só os projetos, não o banco inteiro
+    return { id: typeof id === 'string' ? id : payload.id };
   },
 
   // accept: os tipos aceitos pelo campo (ex.: 'image/*,application/pdf')
@@ -1060,6 +1062,11 @@ const SECTIONS = [
       f('footer_text', 'Texto final', 'text', { group: 'Rodapé', help: 'Última linha da página, depois do ano e do seu nome: “2026 Seu nome — texto”.' }),
     ],
   },
+  { group: 'Acompanhar' },
+  { id: 'estatisticas', label: 'Estatísticas', desc: 'Visitas, de onde vieram, projetos mais vistos e cliques nos links. Sem cookies; guardadas por 12 meses.', kind: 'custom',
+    render: async (el) => (await import('./stats.js')).renderStats(el, { sb, demo: DEMO_MODE, data: DATA, toast, confirmDialog, errorMessage }) },
+  { id: 'divulgacao', label: 'Divulgação', desc: 'Posts do LinkedIn e do Instagram gerados pela IA ao publicar um projeto. Nada vai para as redes sem você aprovar.', kind: 'custom',
+    render: async (el) => (await import('./social.js')).renderSocial(el, socialCtx()) },
   { group: 'Aparência' },
   {
     id: 'cores', label: 'Cores & tema', desc: 'As cores valem para o portfólio e para este painel. Clique no fundo, no texto ou nos botões das prévias para mudar cada cor.', kind: 'settings',
@@ -1125,6 +1132,8 @@ const NAV_ICONS = {
   redes: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>',
   textos: '<path d="M4 6V4h16v2M12 4v16M9 20h6"/>',
   cores: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.5-1.8-1.5-3.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/>',
+  estatisticas: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  divulgacao: '<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1zM17 8.5a5 5 0 0 1 0 7M19.5 6a8.5 8.5 0 0 1 0 12"/>',
   'easter-eggs': '<path d="M12 3c3.5 0 6.5 5.5 6.5 10a6.5 6.5 0 0 1-13 0C5.5 8.5 8.5 3 12 3z"/><path d="m6 13 3-2 3 2 3-2 3 2"/>',
 };
 const navIcon = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[id] || '<circle cx="12" cy="12" r="8"/>'}</svg>`;
@@ -1199,6 +1208,7 @@ function renderSection() {
   if (sec.kind === 'projects') renderProjects();
   if (sec.kind === 'info') content.innerHTML = sec.html();
   if (sec.kind === 'profile') renderProfile();
+  if (sec.kind === 'custom') { content.innerHTML = '<p class="muted">Carregando…</p>'; sec.render(content); }
 }
 
 // Campos com "group" viram um cartão por parte do site (com o nome no topo)
@@ -1539,12 +1549,142 @@ function editItem(sec, item) {
     applyKindFields(sec, form);
     form.elements.kind.addEventListener('change', () => applyKindFields(sec, form));
     form.elements.is_current.addEventListener('change', () => applyKindFields(sec, form));
+    setupEducationAI(form, item);
   }
   // Redes sociais: detecta a plataforma pelo link digitado.
   if (sec.table === 'social_links') {
     const form = $('#drawer-form');
     form.elements.url.addEventListener('input', (e) => { form.elements.platform.value = guessPlatform(e.target.value); });
   }
+}
+
+// Trajetória com IA:
+//  - a descrição segue o padrão do tipo (medidor de tamanho + "Padronizar com IA");
+//  - ao enviar o certificado/diploma, a IA lê e preenche o que estiver vazio
+//    (nome, instituição, datas, link de validação e a descrição).
+const AI_SPARK = '<svg class="i ai-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
+function setupEducationAI(form, item) {
+  const el = form.elements;
+  const desc = el.description;
+  const kindOf = () => el.kind.value;
+  form.querySelector('[data-field="description"]').insertAdjacentHTML('beforeend', `
+    <div class="ai-row ai-row--edu">${AI_SPARK}
+      <span class="muted small" data-edu-status aria-live="polite"></span>
+      <button class="btn btn--ghost btn--sm" type="button" data-edu-cert data-no-dirty hidden>Preencher pelo certificado</button>
+      <button class="btn btn--ghost btn--sm" type="button" data-edu-ai data-no-dirty>Escrever com IA</button>
+      <button class="btn btn--ghost btn--sm" type="button" data-edu-undo data-no-dirty hidden>Desfazer</button>
+    </div>`);
+  const row = $('.ai-row--edu', form);
+  const status = $('[data-edu-status]', row);
+  const btnAi = $('[data-edu-ai]', row);
+  const btnUndo = $('[data-edu-undo]', row);
+  const btnCert = $('[data-edu-cert]', row);
+  const meter = attachMeter(desc, kindOf);
+  let busy = false;
+  let undo = null; // { campo: valor anterior }
+  const say = (text, kind = '') => {
+    status.textContent = text;
+    row.classList.toggle('is-busy', kind === 'busy');
+    row.classList.toggle('is-error', kind === 'error');
+  };
+  const labels = () => {
+    btnAi.textContent = desc.value.trim() ? 'Padronizar com IA' : 'Escrever com IA';
+    btnCert.hidden = !el.certificate_url?.value || el.certificate_url.disabled;
+  };
+  const set = (input, value) => {
+    if (!input || input.disabled) return false;
+    undo[input.name] ??= input.value;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  };
+  el.kind.addEventListener('change', () => { meter(); labels(); });
+  desc.addEventListener('input', labels);
+  labels();
+
+  const runText = async () => {
+    if (busy) return;
+    const title = el.title.value.trim();
+    if (!title) { say('Preencha o nome antes (cargo, curso ou formação).', 'error'); return; }
+    if (DEMO_MODE) { say('No modo demonstração a IA não escreve (precisa do Supabase configurado).'); return; }
+    busy = true;
+    say('A IA está escrevendo no padrão…', 'busy');
+    try {
+      const kind = kindOf();
+      const period = [el.start_date.value, el.is_current?.checked ? 'atual' : el.end_date.value].filter(Boolean).join(' a ');
+      const examples = DATA.education.filter((x) => x.kind === kind && x.id !== item.id && x.description?.trim()).slice(0, 4).map((x) => x.description);
+      const { text } = await assistant({ action: 'descrever', kind, title, institution: el.institution.value, period, notes: desc.value, examples });
+      undo = {};
+      set(desc, text.trim());
+      btnUndo.hidden = false;
+      say('Texto no padrão. Ajuste se quiser.');
+    } catch (err) {
+      const why = errorMessage(err).replace(/\.$/, '');
+      say(`A IA parou: ${why}.`, 'error');
+      notes.notify('sistema', 'A IA parou: texto da Trajetória não escrito', `${el.title.value || 'Item sem nome'}: ${why}.`);
+    } finally {
+      busy = false;
+      labels();
+    }
+  };
+
+  const runCert = async () => {
+    const src = el.certificate_url?.value;
+    if (busy || !src) return;
+    if (DEMO_MODE) { say('No modo demonstração a IA não lê o certificado (precisa do Supabase configurado).'); return; }
+    busy = true;
+    say('A IA está lendo o certificado…', 'busy');
+    try {
+      const image = await (await import('./media-tools.js')).certificateImage(src);
+      const r = await assistant({ action: 'certificado', image });
+      undo = {};
+      const done = [];
+      // item novo ainda sem nome: o tipo (curso ou formação) vem do certificado
+      if (!el.title.value.trim() && r.kind && r.kind !== kindOf()) { set(el.kind, r.kind); applyKindFields(SECTIONS.find((x) => x.id === 'trajetoria'), form); }
+      const fill = (input, value, label) => { if (value && input && !input.value.trim() && set(input, value)) done.push(label); };
+      fill(el.title, r.title, 'nome');
+      fill(el.institution, r.institution, 'instituição');
+      fill(el.start_date, r.start_date, 'início');
+      if (!el.is_current?.checked) fill(el.end_date, r.end_date, 'conclusão');
+      fill(el.credential_url, r.credential_url, 'link de validação');
+      fill(desc, r.description, 'descrição');
+      btnUndo.hidden = !done.length;
+      say(done.length
+        ? `A IA preencheu pelo certificado: ${done.join(', ')}.${r.hours ? ` Carga horária: ${r.hours}.` : ''} Confira antes de salvar.`
+        : 'A IA leu o certificado, mas os campos já estavam preenchidos.');
+    } catch (err) {
+      const why = errorMessage(err).replace(/\.$/, '');
+      say(`A IA não conseguiu ler o certificado: ${why}.`, 'error');
+      notes.notify('sistema', 'A IA parou: certificado não lido', `${el.title.value || 'Item sem nome'}: ${why}.`);
+    } finally {
+      busy = false;
+      labels();
+    }
+  };
+
+  btnAi.onclick = runText;
+  btnCert.onclick = runCert;
+  btnUndo.onclick = () => {
+    for (const [name, v] of Object.entries(undo || {})) {
+      const input = el[name];
+      input.value = v;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    undo = null;
+    btnUndo.hidden = true;
+    say('Valores anteriores de volta.');
+  };
+  // certificado novo enviado: lê sozinho
+  let lastCert = el.certificate_url?.value || '';
+  el.certificate_url?.addEventListener('input', () => {
+    const v = el.certificate_url.value;
+    if (v && v !== lastCert) runCert();
+    lastCert = v;
+    labels();
+  });
+  say(`Padrão: ${PADROES[kindOf()]?.min}–${PADROES[kindOf()]?.max} caracteres, 2 frases. Envie o certificado e a IA preenche o resto.`);
 }
 
 // ---------------------------------------------------------------------
@@ -1962,7 +2102,7 @@ function editProject(p, opts = {}) {
         media: media.filter((m) => m.url),
         links: links.filter((l) => l.url),
       };
-      await db.saveProject(payload);
+      const saved = await db.saveProject(payload);
       clearDraft(draftKey);
       const later = published && payload.publish_at && Date.parse(payload.publish_at) > Date.now();
       const wasState = isNew ? null : projectState(p);
@@ -1970,6 +2110,19 @@ function editProject(p, opts = {}) {
       if (isNew) notes.notify('sistema', `Projeto criado: ${name}`, offline ? 'Está offline.' : !published ? 'Salvo como rascunho: ainda não aparece no site.' : later ? `Agendado: aparece no site em ${whenText(payload.publish_at)}.` : 'Já está no site.');
       else if (later && (wasState !== 'published' || p.publish_at !== payload.publish_at)) notes.notify('sistema', `Projeto agendado: ${name}`, `Aparece no site em ${whenText(payload.publish_at)}.`);
       else if (published && !later && wasState !== 'published') notes.notify('sistema', `Projeto publicado: ${name}`, 'Já está no site.');
+      // publicado pela primeira vez: a IA prepara os posts (ficam esperando a sua aprovação)
+      if (published && wasState !== 'published' && !DEMO_MODE) {
+        const savedId = saved?.id || p.id || DATA.projects.find((x) => x.title === payload.title)?.id;
+        setTimeout(async () => {
+          try {
+            await reloadData();
+            const proj = DATA.projects.find((x) => x.id === savedId);
+            if (proj) await (await import('./social.js')).generatePosts(proj, socialCtx());
+          } catch (err) {
+            notes.notify('sistema', `Posts não gerados: ${name}`, `${errorMessage(err)} Dá para gerar de novo em Divulgação.`, '#divulgacao');
+          }
+        }, 500);
+      }
       else if (offline && wasState !== 'offline') notes.notify('sistema', `Projeto tirado do ar: ${name}`, 'Está offline e não aparece no site.');
       toast(offline ? 'Projeto tirado do ar — está offline'
         : !published ? 'Rascunho salvo — não aparece no site'
@@ -2333,6 +2486,7 @@ function editProject(p, opts = {}) {
       const before = descField().value;
       const { text } = await assistant({
         action: 'descrever',
+        kind: 'projeto',
         title: form.elements.title.value,
         notes: before,
         tags: chosen.map((t) => t.name),
@@ -2359,6 +2513,13 @@ function editProject(p, opts = {}) {
       aiAgain.textContent = aiRow.classList.contains('is-error') ? 'Tentar de novo' : 'Gerar outra';
     }
   };
+  // Texto que já existe: um clique reescreve no padrão (mesmos fatos, tamanho certo)
+  attachMeter(descField(), () => 'projeto');
+  if (descField().value.trim() && !descAuto) {
+    aiAgain.hidden = false;
+    aiAgain.textContent = 'Padronizar com IA';
+    aiSay(`Descrição do projeto: ${PADROES.projeto.min}–${PADROES.projeto.max} caracteres, em 2 frases. "Padronizar com IA" reescreve a sua no padrão (dá para desfazer).`);
+  }
   const queueAI = (delay = 1500) => {
     clearTimeout(aiTimer);
     if (aiDone || !descAuto) return;
@@ -2871,7 +3032,16 @@ function show(view) {
   ['login', 'notice', 'app'].forEach((v) => { $(`#view-${v}`).hidden = v !== view; });
 }
 
+// o que a Divulgação (social.js) usa do painel
+const socialCtx = () => ({ sb, demo: DEMO_MODE, data: DATA, toast, confirmDialog, errorMessage, notes, reload: reloadData, assistant, upload: (...a) => db.upload(...a) });
+// recarrega os projetos (ex.: a Divulgação anexou o link de um post)
+async function reloadData() {
+  if (!DEMO_MODE) DATA.projects = await db.loadProjects();
+}
+
 async function startApp() {
+  // este navegador é o do admin: as visitas dele ao site não entram nas estatísticas
+  try { if (localStorage.getItem('pf-no-track') === null) localStorage.setItem('pf-no-track', '1'); } catch { /* */ }
   content.innerHTML = '<div class="spinner" role="status" aria-label="Carregando"></div>';
   show('app');
   try {

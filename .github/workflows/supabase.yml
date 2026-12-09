@@ -182,13 +182,31 @@ jobs:
           [ -n "$AI_MODEL" ] && args="$args AI_MODEL=$AI_MODEL"
           supabase secrets set $args --project-ref "$REF" --yes
 
+      # chaves dos apps do LinkedIn e do Instagram (Divulgação): só as que existem
+      - name: Chaves das redes sociais
+        if: steps.segredos.outputs.ok == 'true'
+        env:
+          LINKEDIN_CLIENT_ID: ${{ secrets.LINKEDIN_CLIENT_ID }}
+          LINKEDIN_CLIENT_SECRET: ${{ secrets.LINKEDIN_CLIENT_SECRET }}
+          INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+        run: |
+          args=""
+          for k in LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET; do
+            [ -n "${!k}" ] && args="$args $k=${!k}"
+          done
+          if [ -z "$args" ]; then echo "Sem as chaves do LinkedIn/Instagram: a Divulgação gera os posts, mas não publica."; exit 0; fi
+          supabase secrets set $args --project-ref "$REF" --yes
+
       - name: Publica as funções
         if: steps.segredos.outputs.ok == 'true'
         run: |
           for dir in supabase/functions/*/; do
             fn=$(basename "$dir")
             echo "Publicando $fn"
-            supabase functions deploy "$fn" --project-ref "$REF" --use-api --yes
+            # "social" recebe a volta do login das redes (sem sessão): confere o admin sozinha
+            flags=""; [ "$fn" = "social" ] && flags="--no-verify-jwt"
+            supabase functions deploy "$fn" --project-ref "$REF" --use-api --yes $flags
           done
 
       - name: Avisa no painel se falhou

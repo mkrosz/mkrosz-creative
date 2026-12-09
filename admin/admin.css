@@ -1003,3 +1003,71 @@ body.is-drag-sorting, body.is-drag-sorting * { cursor: grabbing !important; user
 .notif-item__meta b { color: var(--accent); font-weight: 600; }
 .notif-item--alerta .notif-item__meta b { color: var(--danger); }
 .notif-item__meta a { color: inherit; text-decoration: underline; }
+
+/* Padrão de texto: medidor de tamanho embaixo das descrições */
+.len-meter { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.len-meter.is-ok { color: var(--ok, #22a06b); }
+.len-meter.is-off { color: var(--warn, #c98a00); }
+.ai-row--edu { margin-top: 10px; }
+
+/* ---------- Estatísticas ---------- */
+.stats { display: grid; gap: 16px; }
+.stats__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.stats__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { display: grid; gap: 4px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.stat__label { font-size: 13px; color: var(--muted); }
+.stat__num { font-size: 32px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat__delta { font-size: 12.5px; font-weight: 600; }
+.stat__delta.is-up { color: var(--fg); }
+.stat__delta.is-down { color: var(--fg); }
+.stat__delta .muted { font-weight: 400; }
+.vchart { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.vchart__axis { display: flex; flex-direction: column; justify-content: space-between; height: 180px; padding-top: 0; font-size: 11.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.vchart__plot { position: relative; min-width: 0; }
+.vchart__plot svg { display: block; width: 100%; height: 180px; overflow: visible; }
+.vchart__grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vchart__base { stroke: color-mix(in oklab, var(--fg) 35%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vbar__hit { fill: transparent; }
+.vbar__mark { fill: var(--accent); transition: opacity .15s; }
+.vchart__plot:hover .vbar:not(.is-hover) .vbar__mark { opacity: .45; }
+.vchart__x { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.vchart__tip { position: absolute; top: -8px; transform: translate(-50%, -100%); padding: 6px 10px; border-radius: 8px; background: var(--fg); color: var(--bg); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.stats__cols { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; align-items: start; }
+.stats__sub { margin-top: 22px !important; }
+.hbars { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hbars th { padding: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); text-align: left; }
+.hbars td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+.hbars .num { width: 1%; padding-left: 14px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hbars__name { display: block; margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36ch; }
+.hbars__track { display: block; height: 6px; border-radius: 4px; background: color-mix(in oklab, var(--fg) 7%, transparent); }
+.hbars__fill { display: block; height: 100%; min-width: 4px; border-radius: 4px; background: var(--accent); }
+.stats__foot { display: grid; gap: 12px; }
+.stats__foot h3 { margin-bottom: 0 !important; }
+.stats__foot p { margin: 0; }
+@media (max-width: 860px) {
+  .stats__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats__cols { grid-template-columns: 1fr; }
+}
+
+/* ---------- Divulgação ---------- */
+.social { display: grid; gap: 16px; }
+.social__accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.social__acc { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+.social__acc > div:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.social__acc.is-on { border-color: color-mix(in oklab, var(--accent) 40%, var(--line)); }
+.social__acc-icon { display: inline-grid; place-items: center; flex: none; }
+.social__acc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.social__new-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.social__new-row select { flex: 1 1 240px; }
+.social__new p { margin: 0 0 10px; }
+.social__title { margin: 8px 0 10px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.social__list { display: grid; gap: 12px; }
+.post-card { display: grid; gap: 14px; }
+.post-card__head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.post-card__head .badge { margin-left: auto; }
+.post-card__slides { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.post-card__slides img { display: block; width: 112px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.post-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.social__done { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.social__done > span:nth-child(2) { flex: 1; min-width: 0; }
+@media (max-width: 860px) { .social__accounts { grid-template-columns: 1fr; } }

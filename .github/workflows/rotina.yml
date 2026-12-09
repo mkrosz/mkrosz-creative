@@ -1,0 +1,28 @@
+# Rotina diária (7h de Brasília): lembretes de rascunhos e de posts esperando
+# aprovação, limpeza das estatísticas com mais de 12 meses, resumo da semana
+# na segunda e renovação da conexão com o Instagram. Tudo chega no sino do painel.
+# Para rodar na hora: Actions > Rotina diária > Run workflow.
+name: Rotina diária
+
+on:
+  schedule:
+    - cron: '0 10 * * *' # 10h UTC = 7h em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rotina:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Rotina
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/rotina.mjs

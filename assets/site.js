@@ -1,7 +1,7 @@
 // =====================================================================
 //  Portfólio — renderização + interações. Zero dependências.
 // =====================================================================
-import { fetchPortfolio, readCache, isConfigured, formatDate, escapeHtml as esc, safeUrl, mediaKind, toEmbedUrl, youtubeId, normalizeText } from '../shared/api.js';
+import { fetchPortfolio, readCache, isConfigured, formatDate, escapeHtml as esc, safeUrl, mediaKind, toEmbedUrl, youtubeId, normalizeText, track, trackOnce, visitOrigin } from '../shared/api.js';
 import { initTheme, toggleTheme, applyColors, setFaviconLogos } from '../shared/theme.js';
 import { platform, platformIcon } from '../shared/platforms.js';
 import { createBlackHole } from './blackhole.js';
@@ -44,6 +44,9 @@ async function boot() {
   bindStaticUI();
   const cached = isConfigured ? readCache() : null;
   if (cached) render(cached);
+  // estatísticas: 1 visita por navegador por dia, e de onde ela veio
+  trackOnce('visita', '', 'day');
+  trackOnce('origem', visitOrigin(), 'day');
   try {
     const fresh = await fetchPortfolio();
     if (!cached || JSON.stringify(cached) !== JSON.stringify(fresh)) render(fresh);
@@ -933,6 +936,7 @@ function thumbFor(m, p) {
 
 function openProject(p, { push = true } = {}) {
   current = p;
+  trackOnce('projeto', p.id);
   lastFocus = document.activeElement;
   slot('pm-title').textContent = p.title;
   slot('pm-date').textContent = formatDate(p.project_date);
@@ -1012,6 +1016,7 @@ const SQUARE = {
 function openCert(id) {
   const e = DATA?.education.find((x) => String(x.id) === String(id));
   if (!e?.certificate_url) return;
+  trackOnce('certificado', e.id);
   const cm = $('#cert-modal');
   lastFocus = document.activeElement;
   const url = safeUrl(e.certificate_url);
@@ -1212,7 +1217,8 @@ function bindStaticUI() {
   };
   modal.addEventListener('click', (e) => {
     const share = e.target.closest('.pm__share');
-    if (share) shareProject(share);
+    if (share) { shareProject(share); if (current) track('compartilhar', current.id); }
+    if (current && e.target.closest('a.pm__link[href], .pm__more-panel a[href]')) track('link', current.id);
     if (e.target.closest('.pm__more')) morePanel($('.pm__more-panel', modal).hidden);
     else if (!e.target.closest('.pm__more-panel')) morePanel(false);
   });

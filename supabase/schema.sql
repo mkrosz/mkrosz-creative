@@ -514,6 +514,117 @@ revoke execute on function public.save_project(jsonb) from anon, public;
 grant execute on function public.save_project(jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------
+--  ESTATÍSTICAS (sem cookies e sem dados pessoais): só contadores por dia.
+--  O site chama track(); o painel lê e pode apagar tudo. Guardadas por 12
+--  meses: o que passa disso é apagado sozinho (aqui e na rotina diária).
+--    visita        1 por navegador por dia
+--    origem        de onde veio a visita (google, linkedin, direto…)
+--    projeto       projeto aberto (ref = id)
+--    link          clique num link do projeto (ref = id)
+--    compartilhar  botão de compartilhar (ref = id)
+--    certificado   "Ver certificado" na Trajetória (ref = id)
+-- ---------------------------------------------------------------------
+create table if not exists public.stats_daily (
+  day   date    not null,
+  kind  text    not null check (kind in ('visita', 'origem', 'projeto', 'link', 'compartilhar', 'certificado')),
+  ref   text    not null default '',
+  count integer not null default 0,
+  primary key (day, kind, ref)
+);
+alter table public.stats_daily enable row level security;
+drop policy if exists "admin read stats" on public.stats_daily;
+create policy "admin read stats" on public.stats_daily for select to authenticated using ((select public.is_admin()));
+drop policy if exists "admin delete stats" on public.stats_daily;
+create policy "admin delete stats" on public.stats_daily for delete to authenticated using ((select public.is_admin()));
+
+create or replace function public.track(p_kind text, p_ref text default '')
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r text := left(coalesce(p_ref, ''), 64);
+  today date := (now() at time zone 'America/Sao_Paulo')::date;
+begin
+  if p_kind = 'visita' then
+    r := '';
+  elsif p_kind = 'origem' then
+    if r !~ '^[a-z0-9.-]{1,64}$' then return; end if;
+  elsif p_kind in ('projeto', 'link', 'compartilhar') then
+    if not exists (select 1 from public.projects p where p.id::text = r and public.project_is_live(p.published, p.publish_at)) then return; end if;
+  elsif p_kind = 'certificado' then
+    if not exists (select 1 from public.education e where e.id::text = r) then return; end if;
+  else
+    return;
+  end if;
+  insert into public.stats_daily (day, kind, ref, count) values (today, p_kind, r, 1)
+  on conflict (day, kind, ref) do update set count = public.stats_daily.count + 1;
+  if p_kind = 'visita' then
+    delete from public.stats_daily where day < today - interval '12 months';
+  end if;
+end;
+$$;
+grant execute on function public.track(text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+--  DIVULGAÇÃO: posts do LinkedIn e do Instagram, publicados só depois que
+--  o admin aprova (função "social"). As chaves das contas ficam em
+--  social_accounts, que NINGUÉM lê pelo site/painel (sem policy): só a
+--  função, com a service_role. O painel vê só nome e validade (social_status).
+-- ---------------------------------------------------------------------
+create table if not exists public.social_accounts (
+  network       text primary key check (network in ('linkedin', 'instagram')),
+  account_id    text,
+  name          text,
+  access_token  text not null,
+  refresh_token text,
+  expires_at    timestamptz,
+  updated_at    timestamptz not null default now()
+);
+alter table public.social_accounts enable row level security;
+
+create table if not exists public.oauth_states (
+  state      text primary key,
+  network    text not null,
+  return_to  text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.oauth_states enable row level security;
+
+create table if not exists public.social_posts (
+  id           uuid primary key default gen_random_uuid(),
+  project_id   uuid not null references public.projects (id) on delete cascade,
+  network      text not null check (network in ('linkedin', 'instagram')),
+  status       text not null default 'pendente' check (status in ('pendente', 'publicando', 'publicado', 'erro', 'descartado')),
+  caption      text not null default '',
+  images       jsonb not null default '[]'::jsonb,
+  permalink    text,
+  error        text,
+  created_at   timestamptz not null default now(),
+  published_at timestamptz
+);
+create index if not exists social_posts_project_idx on public.social_posts (project_id);
+alter table public.social_posts enable row level security;
+drop policy if exists "admin read social_posts" on public.social_posts;
+create policy "admin read social_posts" on public.social_posts for select to authenticated using ((select public.is_admin()));
+drop policy if exists "admin write social_posts" on public.social_posts;
+create policy "admin write social_posts" on public.social_posts for all to authenticated
+  using ((select public.is_admin())) with check ((select public.is_admin()));
+
+create or replace function public.social_status()
+returns table (network text, name text, expires_at timestamptz)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select a.network, a.name, a.expires_at from public.social_accounts a where public.is_admin();
+$$;
+revoke execute on function public.social_status() from public, anon;
+grant execute on function public.social_status() to authenticated;
+
+-- ---------------------------------------------------------------------
 --  STORAGE — bucket público "media" (imagens, vídeos, certificados)
 -- ---------------------------------------------------------------------
 -- Tamanho máximo de 50 MB e só imagens (sem SVG, que pode carregar script),
