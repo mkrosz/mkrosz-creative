@@ -45,7 +45,8 @@ const commit = process.env.COMMIT_TITLE ? `\nDepois de: ${process.env.COMMIT_TIT
 
 if (dropped.length || low.length) {
   const what = [...new Set([...dropped, ...low])].map((k) => NAMES[k]).join(', ');
-  await notify({ level: 'alerta', title: `Lighthouse: ${what} piorou`, body: `${text}${commit}\nAbra o relatório da Action para ver o que pesou.`, link, source: 'lighthouse' });
+  const title = dropped.length ? `Lighthouse: ${what} piorou` : `Lighthouse: ${what} abaixo de ${LOW}`;
+  await notify({ level: 'alerta', title, body: `${text}${commit}\nAbra o relatório da Action para ver o que pesou.`, link, source: 'lighthouse' });
 } else if (changed) {
   await notify({ level: 'sistema', title: before ? 'Lighthouse: notas do site mudaram' : 'Lighthouse: primeiras notas do site', body: `${text}${commit}`, link, source: 'lighthouse' });
 } else {
