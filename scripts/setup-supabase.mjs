@@ -64,6 +64,12 @@ async function main() {
         (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and not t.tgisinternal) as triggers`);
     log(`ok — ${rows[0].tabelas} tabelas, ${rows[0].policies} policies, ${rows[0].triggers} triggers, bucket "media".`);
+    // Qual projeto recebeu a atualização (sem a senha) e se as colunas novas estão lá
+    const who = url.username.split('.')[1] || url.hostname.split('.')[1] || url.hostname;
+    const { rows: chk } = await db.query(`select
+      exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'projects' and column_name = 'publish_at') as publish_at,
+      (select count(*) from public.projects) as projetos`);
+    log(`projeto: ${who} (${url.hostname}) — ${chk[0].projetos} projetos, coluna publish_at: ${chk[0].publish_at ? 'sim' : 'não'}.`);
 
     console.log('\n2/3 Admin');
     if (!ADMIN_EMAIL) log('pulado (sem e-mail).');
