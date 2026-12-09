@@ -239,6 +239,7 @@ Depois de configurado, você não precisa mais rodar nada no computador quando o
 | **Backup do Supabase** (`backup.yml`) | todo dia, 3h | Backup completo (banco + arquivos), como explicado acima; na segunda deixa só o mais recente. |
 | **Links quebrados** (`links.yml`) | toda segunda, 9h | Confere os links dos projetos, redes, certificados e as mídias do storage. Link que sumiu (404) ou site que não existe mais vira um aviso em **Alertas**. Sites que bloqueiam robôs (LinkedIn) só aparecem no log. |
 | **Desempenho** (`lighthouse.yml`) | push que mexe no site (`index.html`, `assets/`, `shared/`) | Roda o Lighthouse 3 vezes (celular) e compara com a última vez. Nota que caiu 5 pontos ou mais, ou ficou abaixo de 80 → **Alertas**; notas que mudaram → **Sistema**. |
+| **Otimizar imagens** (`imagens.yml`) | só à mão (Run workflow) | Converte para WebP as imagens antigas e pesadas (PNG/JPG acima de 200 KB) e aponta o banco para elas; os originais ficam no storage. Sem marcar **aplicar**, só lista o que mudaria. |
 | **Versão** (`versao.yml`) | commit com título `vX.Y.Z: o que mudou` | Cria a tag e a **Release** no GitHub com o que entrou desde a anterior, atualiza o `CHANGELOG.md` e avisa em **Sistema**. O CHANGELOG é um commit do robô: rode `git pull` antes do próximo push. |
 
 Todas avisam no **sino do painel** (precisam dos segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`; sem eles, só não avisam).

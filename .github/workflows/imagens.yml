@@ -1,0 +1,34 @@
+# Otimizar imagens: converte para WebP as imagens antigas e pesadas (PNG/JPG
+# com mais de 200 KB) e aponta o banco para a versão nova. Os originais
+# continuam no storage. Rodar à mão: Actions > Otimizar imagens > Run workflow.
+# Sem marcar "aplicar", só mostra no log o que seria convertido.
+name: Otimizar imagens
+
+on:
+  workflow_dispatch:
+    inputs:
+      aplicar:
+        description: 'Converter de verdade (desmarcado = só listar)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  imagens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-audit --no-fund sharp@0.34
+      - name: Converter
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          APLICAR: ${{ inputs.aplicar }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/optimize-images.mjs

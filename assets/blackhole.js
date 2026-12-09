@@ -48,7 +48,7 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
   const COUNT = small ? 520 : 1100;
   const TILT = 0.26; // achatamento do disco (perspectiva)
 
-  let w = 0, h = 0, dpr = 1, cx = 0, cy = 0, R = 40, wide = true;
+  let w = 0, h = 0, vh = 0, dpr = 1, cx = 0, cy = 0, R = 40, wide = true;
   let mx = 0, my = 0, tmx = 0, tmy = 0; // mouse suavizado (-0.5..0.5)
   let progress = 0;                     // scroll do hero (0..1)
   let vortex = 0, vortexTarget = 0;     // sucção (0 = calmo, 1 = engolindo tudo)
@@ -76,7 +76,9 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
   }
 
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, small ? 1.5 : 2);
+    // celular: resolução menor (a nuvem e o brilho são suaves; quase não muda o visual)
+    dpr = Math.min(devicePixelRatio || 1, small ? 1.25 : 2);
+    vh = innerHeight; // lido só aqui: ler a cada quadro força o navegador a recalcular a página
     w = canvas.clientWidth;
     h = canvas.clientHeight;
     canvas.width = Math.round(w * dpr);
@@ -84,7 +86,7 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Desktop: buraco à direita do texto. Celular: no alto, texto embaixo.
     wide = w >= 900;
-    R = wide ? Math.min(w * 0.09, h * 0.15) : Math.min(w * 0.15, innerHeight * 0.085);
+    R = wide ? Math.min(w * 0.09, h * 0.15) : Math.min(w * 0.15, vh * 0.085);
     stars = Array.from({ length: Math.round((w * h) / 5200) }, () => ({
       x: Math.random() * w,
       y: Math.random() * h,
@@ -195,7 +197,7 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
       nebula.width = Math.round((w + pad * 2) / 2);
       nebula.height = Math.round((h + pad * 2) / 2);
       const n = nebula.getContext('2d');
-      const hx = ((wide ? w * 0.7 : w / 2) + pad) / 2, hy = ((wide ? h * 0.48 : Math.min(h, innerHeight) * 0.21) + pad) / 2, r = R / 2;
+      const hx = ((wide ? w * 0.7 : w / 2) + pad) / 2, hy = ((wide ? h * 0.48 : Math.min(h, vh) * 0.21) + pad) / 2, r = R / 2;
       n.globalCompositeOperation = 'lighter';
       for (const [ox, oy, size, color, a] of CLOUDS) {
         const x = hx + ox * r, y = hy + oy * r, rr = size * r;
@@ -214,14 +216,17 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  // celular: 30 quadros por segundo bastam (metade do trabalho do processador)
+  let skip = false;
   function frame(time) {
+    if (small && running && (skip = !skip)) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.05, (time - (last || time)) / 1000) || 0.016;
     last = time;
     mx += (tmx - mx) * 0.05;
     my += (tmy - my) * 0.05;
     cx = (wide ? w * 0.7 : w / 2) + mx * w * 0.05;
     // No modo estreito o buraco ocupa o topo (o CSS reserva 40svh para ele)
-    cy = (wide ? h * 0.48 : Math.min(h, innerHeight) * 0.21) + my * h * 0.04;
+    cy = (wide ? h * 0.48 : Math.min(h, vh) * 0.21) + my * h * 0.04;
     // Sucção sobe devagar e volta rápido
     vortex += (vortexTarget - vortex) * (vortexTarget > vortex ? 0.04 : 0.09);
     // Troca de tema: o buraco negro vira branco (e volta) aos poucos
@@ -366,7 +371,19 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
     // Movimento reduzido: um quadro estático já "assentado".
     for (let i = 0; i < 40; i++) frame(i * 16);
   } else {
-    start();
+    // Primeiro a página: mostra um quadro parado na hora e só começa a
+    // animar quando o resto carregou e o navegador ficou livre. Assim o
+    // texto e os botões respondem logo, mesmo em celular mais fraco.
+    frame(0);
+    let begun = false;
+    const begin = () => { if (!begun) { begun = true; start(); } };
+    const idle = () => (window.requestIdleCallback ? requestIdleCallback(begin, { timeout: 1500 }) : setTimeout(begin, 300));
+    if (document.readyState === 'complete') idle();
+    else addEventListener('load', idle, { once: true });
+    setTimeout(begin, 4000); // internet lenta: não espera a página inteira para sempre
+    // quem mexe antes disso já vê o movimento
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => addEventListener(ev, begin, { once: true, passive: true }));
+    start = ((orig) => () => { if (begun) orig(); })(start);
   }
 
   let rt;
