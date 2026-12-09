@@ -2,6 +2,15 @@
 
 Gerado sozinho pela Action "Versão" a cada commit com título `vX.Y.Z: …`. Não precisa editar à mão.
 
+## v1.9.0 — 2026-12-09
+
+**estatísticas, divulgação com aprovação, certificado preenche a Trajetória e textos no padrão**
+- desempenho: no celular, menos partículas e o buraco negro começa a girar depois da entrada do título
+- imagens: plural certo no resumo
+- desempenho: animação do topo começa depois da página carregar e mais leve no celular; Action para converter imagens antigas em WebP
+- seo: links /p/slug/ já com a barra final (sem redirecionamento)
+- lighthouse: aviso diz 'abaixo de 80' quando a nota não caiu, só está baixa
+
 ## v1.8.0 — 2026-12-08
 
 **notificações no painel, IA nas imagens e tags, cor pela capa, compartilhar, backup diário e automações**
