@@ -2469,7 +2469,10 @@ async function openGitHubImport() {
     raw: true,
     onSave: async () => {
       drawerDirty = true; // a partir daqui há arquivos enviados: fechar pede confirmação
-      if (!(await browser.run())) drawerDirty = false;
+      const btn = $('#drawer-save');
+      btn.textContent = 'Importando…';
+      const ok = await browser.run();
+      if (!ok) { drawerDirty = false; btn.textContent = 'Importar'; }
     },
     onClose: () => browser.stop(),
   });

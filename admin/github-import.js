@@ -169,10 +169,10 @@ async function bring(f, deps, { say, signal }) {
   const poster = await tools.posterFrom(file);
   const out = await tools.compressVideo(file, {
     size: 1080, signal,
-    onProgress: (p) => say(`comprimindo ${f.name}… ${Math.round(p * 100)}%`),
+    onProgress: (p) => say(`comprimindo ${f.name}… ${Math.round(p * 100)}%`, p * 0.8),
   });
   if (signal.aborted) throw aborted();
-  say(`enviando ${f.name}…`);
+  say(`enviando ${f.name}…`, 0.85);
   const item = { type: 'video', url: await deps.upload(out.file, { tag }), caption: captionFromName(f.name) };
   if (poster) item.poster = await deps.upload(poster, { tag: 'capa' }).catch(() => '');
   return item;
@@ -184,10 +184,10 @@ async function bring(f, deps, { say, signal }) {
 // deps: { tags, upload(file, { tag }) → url }
 // Devolve { project, suggest (nomes de tags que ainda não existem), notes, uploaded }
 export async function importRepo(fullName, deps, { say = () => {}, signal }) {
-  say('Lendo o repositório…');
+  say('Lendo o repositório…', 0.02);
   const repo = await gh(`/repos/${fullName}`, signal);
   if (!repo) throw friendly('Repositório não encontrado. Confira o link e se ele é público.');
-  say('Procurando a pasta docs/imagens-portfolio…');
+  say('Procurando a pasta docs/imagens-portfolio…', 0.06);
   const [files, langs] = await Promise.all([
     folderFiles(repo.full_name, signal),
     gh(`/repos/${repo.full_name}/languages`, signal).catch(() => null),
@@ -201,9 +201,10 @@ export async function importRepo(fullName, deps, { say = () => {}, signal }) {
   const done = new Map();
   for (const [k, f] of queue.entries()) {
     const step = `Arquivo ${k + 1} de ${queue.length}`;
-    say(`${step}: ${f.name}`);
+    const at = (part = 0) => 0.1 + 0.88 * ((k + Math.min(part, 1)) / queue.length);
+    say(`${step}: ${f.name}`, at());
     try {
-      done.set(f, await bring(f, deps, { say: (m) => say(`${step}: ${m}`), signal }));
+      done.set(f, await bring(f, deps, { say: (m, part) => say(`${step}: ${m}`, at(part)), signal }));
     } catch (err) {
       if (signal.aborted) throw aborted();
       skipped.push(err?.friendly ? err.message : `${f.name} (${err?.message || 'erro ao enviar'})`);
@@ -325,6 +326,15 @@ export function repoBrowser(deps) {
 
   const body = `
     <div class="gh-browser">
+      <div class="gh-progress" data-gh-progress role="status" aria-live="polite" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <div class="gh-progress__text">
+          <strong data-gh-title>Importando…</strong>
+          <span class="gh-status" data-gh-status></span>
+          <span class="gh-progress__bar"><i data-gh-bar></i></span>
+          <span class="muted small">Pode levar alguns minutos (vídeos são comprimidos aqui no navegador). Não feche esta gaveta.</span>
+        </div>
+      </div>
       <div class="gh-user" data-gh-user></div>
       <div class="gh-tools" data-gh-tools hidden>
         <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -338,11 +348,23 @@ export function repoBrowser(deps) {
       <label class="field gh-other"><span>Ou cole o link de outro repositório público</span>
         <input class="input" type="text" data-gh-url data-no-dirty placeholder="https://github.com/usuario/repositorio" autocomplete="off" spellcheck="false"></label>
       <p class="muted small gh-rules">Imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: <strong>CAPA</strong> vira a capa e <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
-      <p class="gh-status muted" data-gh-status aria-live="polite" hidden></p>
       <p class="form-error" data-gh-error hidden></p>
     </div>`;
 
-  const say = (msg) => { const el = q('[data-gh-status]'); el.hidden = !msg; el.textContent = msg || ''; };
+  // Progresso no topo da gaveta: o que está fazendo agora e quanto falta
+  const say = (msg, frac) => {
+    q('[data-gh-status]').textContent = msg || '';
+    if (typeof frac === 'number') q('[data-gh-bar]').style.width = `${Math.round(Math.max(0.02, Math.min(frac, 1)) * 100)}%`;
+  };
+  const progress = (on, title = '') => {
+    const el = q('[data-gh-progress]');
+    el.hidden = !on;
+    if (!on) return;
+    q('[data-gh-title]').textContent = title;
+    say('', 0);
+    root.closest('.drawer__body, #drawer-body')?.scrollTo({ top: 0, behavior: 'smooth' });
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   const fail = (msg) => { const el = q('[data-gh-error]'); el.hidden = !msg; el.textContent = msg || ''; };
 
   const drawUser = () => {
@@ -486,6 +508,7 @@ export function repoBrowser(deps) {
     fail('');
     ctrl = new AbortController();
     root.classList.add('is-busy');
+    progress(true, `Importando ${ref.repo}…`);
     try {
       deps.onImported(await importRepo(full, deps, { say, signal: ctrl.signal }));
       return true;
@@ -494,12 +517,11 @@ export function repoBrowser(deps) {
       if (err?.name !== 'AbortError') {
         if (!err?.friendly) console.error(err);
         fail(err?.friendly ? err.message : /Failed to fetch|NetworkError/i.test(err?.message) ? 'Sem conexão com o GitHub. Verifique a internet e tente de novo.' : `Não foi possível importar: ${err?.message || err}`);
-        say('');
       }
       return false;
     } finally {
       ctrl = null;
-      if (root.isConnected) root.classList.remove('is-busy');
+      if (root.isConnected) { root.classList.remove('is-busy'); progress(false); }
     }
   };
 

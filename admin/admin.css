@@ -292,8 +292,15 @@ select.input { appearance: none; padding-right: 36px; background-image: url("dat
 .gh-repo__badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .gh-more { justify-self: center; }
 .gh-other { display: grid; gap: 6px; }
-.gh-rules, .gh-status { margin: 0; }
-.gh-status { font-size: 14px; }
+.gh-rules { margin: 0; }
+.gh-progress { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent); border-radius: 14px; background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.gh-progress[hidden] { display: none; }
+.gh-progress .spinner { flex: none; width: 22px; height: 22px; margin-top: 2px; }
+.gh-progress__text { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.gh-status { font-size: 14px; overflow-wrap: anywhere; }
+.gh-progress__bar { display: block; height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.gh-progress__bar i { display: block; width: 2%; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
+@media (prefers-reduced-motion: reduce) { .gh-progress__bar i { transition: none; } }
 .tag-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; }
 .tag-suggest button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 99px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .tag-suggest button:hover { border-color: var(--accent); color: var(--accent); }
