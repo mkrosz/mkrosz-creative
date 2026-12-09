@@ -45,7 +45,7 @@ const CLOUDS = [
 export function createBlackHole(canvas, { reduced = false, white = isWhiteHole } = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const small = innerWidth < 700;
-  const COUNT = small ? 520 : 1100;
+  const COUNT = small ? 380 : 1100;
   const TILT = 0.26; // achatamento do disco (perspectiva)
 
   let w = 0, h = 0, vh = 0, dpr = 1, cx = 0, cy = 0, R = 40, wide = true;
@@ -377,10 +377,12 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
     frame(0);
     let begun = false;
     const begin = () => { if (!begun) { begun = true; start(); } };
-    const idle = () => (window.requestIdleCallback ? requestIdleCallback(begin, { timeout: 1500 }) : setTimeout(begin, 300));
+    // celular: espera também a entrada do título (as letras chegando já animam a tela)
+    const after = small ? 2200 : 0;
+    const idle = () => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(begin, { timeout: 1500 }) : begin()), after);
     if (document.readyState === 'complete') idle();
     else addEventListener('load', idle, { once: true });
-    setTimeout(begin, 4000); // internet lenta: não espera a página inteira para sempre
+    setTimeout(begin, 4000 + after); // internet lenta: não espera a página inteira para sempre
     // quem mexe antes disso já vê o movimento
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => addEventListener(ev, begin, { once: true, passive: true }));
     start = ((orig) => () => { if (begun) orig(); })(start);
