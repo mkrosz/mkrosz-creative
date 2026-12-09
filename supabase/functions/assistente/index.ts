@@ -104,6 +104,9 @@ async function readLink(raw: string) {
   const headers = { 'User-Agent': 'Mozilla/5.0 (compatible; PortfolioPreview/1.0)', Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' };
   let res: Response;
   try { res = await fetch(url, { headers, redirect: 'follow', signal }); } catch { throw new Friendly('Não deu para abrir esse link (o site não respondeu).'); }
+  if (res.status === 401 || res.status === 403 || res.status === 429) {
+    throw new Friendly(`Esse site não deixa a página ser lida automaticamente (bloqueio do próprio site, erro ${res.status}). Preencha os campos à mão.`);
+  }
   if (!res.ok) throw new Friendly(`O site respondeu com erro ${res.status}.`);
   publicUrl(res.url); // o redirecionamento também precisa ser público
   if (!/html/i.test(res.headers.get('content-type') || '')) throw new Friendly('Esse link não é uma página (é um arquivo).');
@@ -136,6 +139,9 @@ async function readLink(raw: string) {
 // ---------------------------------------------------------------------
 //  Descrição com IA
 // ---------------------------------------------------------------------
+// Quanto tempo esperar a IA antes de desistir (as funções do Supabase vão até 150 s)
+const AI_TIMEOUT = 120_000;
+
 async function describe(input: Record<string, unknown>) {
   if (!AI_KEY) throw new Friendly('Falta a chave da IA (segredo AI_KEY no Supabase). Veja o README, em "Atualização automática (GitHub Actions)".');
   const clip = (v: unknown, n: number) => String(v || '').slice(0, n);
@@ -171,10 +177,11 @@ async function describe(input: Record<string, unknown>) {
       method: 'POST',
       headers: { Authorization: `Bearer ${AI_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(AI_TIMEOUT),
     });
-  } catch {
-    throw new Friendly('A IA não respondeu a tempo. Tente de novo.');
+  } catch (err) {
+    if ((err as Error)?.name === 'TimeoutError') throw new Friendly(`A IA não respondeu em ${AI_TIMEOUT / 1000} segundos. Tente de novo.`);
+    throw new Friendly('Não deu para falar com a IA (falha de conexão). Tente de novo.');
   }
   if (res.status === 429) throw new Friendly('A cota grátis da IA acabou por agora. Tente de novo daqui a pouco.');
   if (res.status === 401 || res.status === 403) throw new Friendly('A chave da IA foi recusada. Confira o segredo AI_KEY no Supabase.');

@@ -1843,7 +1843,7 @@ function editProject(p, opts = {}) {
         <div class="fill-link">
           <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
             <span class="visually-hidden">Link do projeto</span>
-            <input type="url" id="fill-url" data-no-dirty placeholder="Cole um link (Behance, Dribbble, site…) para preencher" autocomplete="off"></label>
+            <input type="url" id="fill-url" data-no-dirty placeholder="Cole um link (site, Dribbble, YouTube…) para preencher" autocomplete="off"></label>
           <button class="btn btn--ghost btn--sm" type="button" id="fill-go" data-no-dirty>Preencher</button>
           ${tip('Traz o título, a descrição e a imagem de capa da página, e adiciona o link na aba Links. Só preenche o que estiver vazio.')}
         </div>

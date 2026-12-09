@@ -263,7 +263,7 @@ Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **
 
 **Agendar publicação:** no campo **Publicar em** (aba Informações), escolha dia e hora e clique em **Publicar no site**. O projeto fica com o selo **Agendado** no painel e só aparece no site a partir dessa hora (quem garante é o banco, não o navegador). Vazio = aparece na hora.
 
-**Preencher a partir de um link:** cole o link do Behance, Dribbble, do site… e clique em **Preencher**. Vêm o título, a descrição e a imagem de capa da página, e o link entra na aba Links. Só preenche o que estiver vazio.
+**Preencher a partir de um link:** cole o link do site, Dribbble, YouTube… e clique em **Preencher**. Vêm o título, a descrição e a imagem de capa da página, e o link entra na aba Links. Só preenche o que estiver vazio. Alguns sites (como o **Behance**) bloqueiam a leitura automática das páginas; nesse caso aparece um aviso e é só preencher à mão.
 
 **Descrição com IA (automática):** assim que o projeto tem nome e a descrição está vazia (ou veio da importação do GitHub ou de um link), a IA escreve a descrição curta sozinha (até ~280 caracteres) com o nome, as tags e o README do GitHub (se o projeto tiver o link), no tom das descrições que você já tem. Se você começar a digitar na descrição, ela não mexe mais. **Gerar outra** pede um novo texto e **Desfazer** volta o anterior. Se a IA falhar, aparece em vermelho **"A IA parou: …"** com o motivo, e a descrição fica como estava. Usa o Google Gemini (grátis).
 
