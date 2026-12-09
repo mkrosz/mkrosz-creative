@@ -532,6 +532,10 @@ values (
 )
 on conflict (id) do nothing;
 
+-- Avisa a API do Supabase (PostgREST) para reler as tabelas e funções na hora;
+-- sem isso, colunas e funções novas podem demorar a aparecer para o site.
+notify pgrst, 'reload schema';
+
 -- =====================================================================
 --  DEPOIS DE CRIAR SEU USUÁRIO (Authentication > Users > Add user),
 --  torne-o admin rodando (troque o e-mail):
