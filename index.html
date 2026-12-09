@@ -131,9 +131,6 @@
         <p class="section__lead" data-bind="projects_subtitle"></p>
       </header>
 
-      <!-- Fileira de projetos: presa na tela no computador, anda para o lado com a rolagem -->
-      <div class="rail" id="rail">
-      <div class="rail__sticky">
       <div class="toolbar reveal">
         <label class="search" id="search-box">
           <span class="visually-hidden">Pesquisar projetos</span>
@@ -159,21 +156,16 @@
       </div>
       <div class="active-tags" data-slot="active-tags"></div>
       <p class="results" aria-live="polite" data-slot="results"></p>
-      <div class="rail__view"><div class="grid" data-slot="grid"></div></div>
-      <div class="rail__foot" hidden>
-        <div class="rail__bar" aria-hidden="true"><span></span></div>
-        <div class="rail__nav">
-          <button type="button" data-rail="-1" aria-label="Projetos anteriores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
-          <button type="button" data-rail="1" aria-label="Próximos projetos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
-        </div>
+      <!-- Mosaico: o projeto mais recente em destaque grande, os outros em volta -->
+      <div class="grid" data-slot="grid"></div>
+      <div class="more" data-slot="more" hidden>
+        <button class="btn btn--ghost more__btn" type="button" id="more-btn" aria-controls="projetos"></button>
       </div>
       <nav class="pager" data-slot="pager" aria-label="Páginas de projetos" hidden></nav>
       <div class="empty" data-slot="empty" hidden>
         <p class="empty__title">Nenhum projeto encontrado.</p>
         <p>Tente outro termo ou limpe os filtros.</p>
         <button class="btn btn--ghost" type="button" id="clear-filters">Limpar filtros</button>
-      </div>
-      </div>
       </div>
     </section>
 

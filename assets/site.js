@@ -18,8 +18,9 @@ const finePointer = matchMedia('(pointer: fine)').matches;
 let DATA = null;
 let blackHole = null;
 // job: id de um emprego da Trajetória ("Ver N projetos" filtra pelos projetos feitos lá)
-const state = { q: '', tags: new Set(), page: 1, job: null };
-const PER_PAGE = Infinity; // todos os projetos ficam na fileira (sem páginas)
+const state = { q: '', tags: new Set(), page: 1, job: null, all: false };
+const PER_PAGE = Infinity; // sem páginas: o mosaico mostra 6 e "Ver todos" abre o resto
+const PREVIEW = 6;
 
 // Logo personalizada (Identidade no painel): troca o gato pelas imagens enviadas,
 // a do tema claro ou a do escuro conforme o tema (inclusive no hero). O ícone da
@@ -94,7 +95,6 @@ function render(data) {
   consoleHello(s);
 
   observeReveals();
-  if (!initRail.done) { initRail.done = true; initRail(); }
   initScrollEffects();
   openFromHash();
   movePill();
@@ -402,6 +402,34 @@ function coverOf(p) {
   return p.cover_url || p.media?.find((m) => mediaKind(m) === 'image')?.url || p.media?.find((m) => m.poster)?.poster || '';
 }
 
+// A capa em cada formato que o projeto tem: a principal (4:3) e as extras
+// enviadas no painel (cover_variants: { "1x1", "16x9", "21x9" }).
+const COVER_RATIOS = { '1x1': 1, '16x9': 16 / 9, '21x9': 21 / 9 };
+function coverSet(p) {
+  const set = [];
+  const main = coverOf(p);
+  if (main) set.push([4 / 3, main]);
+  Object.entries(p.cover_variants || {}).forEach(([k, url]) => { if (COVER_RATIOS[k] && url) set.push([COVER_RATIOS[k], url]); });
+  return set;
+}
+// Em cada card visível do mosaico, usa a capa cujo formato mais se aproxima do
+// formato da moldura (comparando em escala de proporção: 2:1 fica mais perto
+// de 21:9 do que de 4:3). Roda ao montar, ao filtrar e quando o tamanho muda.
+function fitCovers() {
+  $$('.grid .card:not([hidden]) img[data-covers]').forEach((img) => {
+    const box = img.parentElement.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const ratio = box.width / box.height;
+    let best = null, dist = Infinity;
+    for (const [r, url] of JSON.parse(img.dataset.covers)) {
+      const d = Math.abs(Math.log(ratio / r));
+      if (d < dist) { dist = d; best = url; }
+    }
+    const src = best && safeUrl(best);
+    if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+  });
+}
+
 // Cada letra do título da abertura: que pedaço da imagem mostra (--x, --lw)
 // e quanto anda até o buraco negro, que fica no fim da linha (--dx)
 function layoutFeatureWord() {
@@ -551,7 +579,7 @@ function renderGrid(projects) {
     .map((p, i) => `
       <button class="card reveal" type="button" data-id="${esc(p.id)}" style="--i:${i % 3};--vt:card-${i};--card-accent:${esc(p.accent_color || 'var(--accent)')}" aria-label="Abrir projeto ${esc(p.title)}">
         <div class="card__frame">
-          <img src="${esc(imgSrc(coverOf(p), p.title, p.accent_color, p.id))}" alt="${esc(p.cover_alt || '')}" loading="lazy" decoding="async" ${projectPh(p)}>
+          <img src="${esc(imgSrc(coverOf(p), p.title, p.accent_color, p.id))}" alt="${esc(p.cover_alt || '')}" loading="lazy" decoding="async" ${projectPh(p)}${coverSet(p).length > 1 ? ` data-covers="${esc(JSON.stringify(coverSet(p)))}"` : ''}>
           <span class="card__shine"></span>
           <span class="card__arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span>
         </div>
@@ -565,6 +593,11 @@ function renderGrid(projects) {
       </button>`)
     .join('');
   applyFilters(false, { resetPage: false });
+  if (!renderGrid.watching) {
+    renderGrid.watching = true;
+    let raf = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitCovers); }).observe(slot('grid'));
+  }
 }
 
 // No card aparece só a 1ª tag; as outras viram um "+N" (o modal mostra todas)
@@ -600,11 +633,22 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
   state.page = Math.min(Math.max(1, state.page), pages);
   const onPage = new Set(matched.slice((state.page - 1) * PER_PAGE, state.page * PER_PAGE));
 
+  // com busca ou filtro aparecem todos os encontrados; sem, os 6 primeiros (ou todos, se abriu)
+  const filtering = !!(q || state.tags.size || job);
+  const shown = filtering || state.all ? matched : matched.slice(0, PREVIEW);
+  const order = new Map(shown.map((p, i) => [p, i]));
+
   const run = () => {
     DATA.projects.forEach((p) => {
-      $(`.card[data-id="${CSS.escape(p.id)}"]`).hidden = !onPage.has(p);
+      const card = $(`.card[data-id="${CSS.escape(p.id)}"]`);
+      const i = order.get(p);
+      card.hidden = i === undefined || !onPage.has(p);
+      if (i === undefined) return;
+      card.dataset.shape = shapeOf(i, shown.length);
+      card.style.setProperty('--i', i % 3);
     });
-    if (animate) rail.toStart(); // filtrou ou pesquisou: a fileira volta para o primeiro card
+    renderMore(matched.length, filtering);
+    fitCovers(); // os formatos dos cards mudaram: cada um pega a capa certa
     $$('[data-tag]', slot('filters')).forEach((b) => b.setAttribute('aria-pressed', state.tags.has(b.dataset.tag)));
     renderActiveTags();
     renderPager(pages);
@@ -676,6 +720,54 @@ function pageSwap(run) {
 
 
 // Paginação: « Anterior · 1 2 3 · Próxima » (some quando tudo cabe em uma página)
+// Formato de cada card no mosaico, em blocos de 6: um grande (à esquerda no
+// 1º bloco, à direita no 2º…) com dois ao lado e três embaixo. Blocos
+// incompletos se rearranjam sem buraco e sempre nas mesmas divisões do
+// grande (8 + 4 colunas), para tudo ficar alinhado:
+//   5 → grande + 2 ao lado + um largo e um normal · 4 → grande + 2 + um de
+//   largura toda · 2 → um largo e um normal · 1 → largura toda
+function shapeOf(i, n) {
+  const block = Math.floor(i / 6), j = i % 6, k = Math.min(6, n - block * 6);
+  const mirror = block % 2 === 1;
+  const pair = (first) => (first === !mirror ? 'w' : 'b'); // largo do lado do grande
+  if (k === 1) return 'full';
+  if (k === 2) return pair(j === 0);
+  if (j === 0) return mirror ? 'xr' : 'xl';
+  if (j <= 2) return 'm';
+  if (k === 4) return 'full';
+  if (k === 5) return pair(j === 3);
+  return 'm';
+}
+
+// Botão embaixo do mosaico: "Ver todos os projetos (N)" / "Mostrar menos"
+function renderMore(total, filtering) {
+  const box = slot('more');
+  box.hidden = filtering || total <= PREVIEW;
+  if (box.hidden) return;
+  const btn = $('#more-btn');
+  btn.setAttribute('aria-expanded', state.all);
+  btn.innerHTML = state.all
+    ? `Mostrar menos<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
+    : `Ver todos os projetos <span class="more__count">${total}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+}
+function toggleMore() {
+  const before = new Set($$('.card:not([hidden])', slot('grid')));
+  state.all = !state.all;
+  applyFilters(false, { resetPage: false });
+  if (state.all) {
+    // os que acabaram de aparecer entram em cascata
+    $$('.card:not([hidden])', slot('grid')).filter((c) => !before.has(c)).forEach((c, i) => {
+      c.classList.add('is-in');
+      if (!reduced) c.animate([{ opacity: 0, transform: 'translateY(28px) scale(.96)' }, { opacity: 1, transform: 'none' }],
+        { duration: 560, delay: i * 60, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
+    });
+  } else {
+    // fechou: se o começo do mosaico ficou acima da tela, volta até ele
+    const top = slot('grid').getBoundingClientRect().top;
+    if (top < 0) scrollBy({ top: top - 120, behavior: reduced ? 'auto' : 'smooth' });
+  }
+}
+
 function renderPager(pages) {
   const nav = slot('pager');
   nav.hidden = pages < 2;
@@ -1196,6 +1288,7 @@ function bindStaticUI() {
     $('#search').value = '';
     applyFilters();
   });
+  $('#more-btn').addEventListener('click', toggleMore);
 
   slot('grid').addEventListener('click', (e) => {
     const card = e.target.closest('.card');
@@ -1538,135 +1631,6 @@ function observeReveals() {
 
 // Motor de scroll: só calcula elementos visíveis e escreve --p (0..1).
 let scrollReady = false;
-// ---------------------------------------------------------------------
-//  Fileira de projetos: a rolagem vertical vira movimento para o lado
-// ---------------------------------------------------------------------
-const rail = { toStart() {} };
-function initRail() {
-  const box = $('#rail');
-  const sticky = $('.rail__sticky', box), view = $('.rail__view', box), track = slot('grid');
-  const foot = $('.rail__foot', box), bar = $('.rail__bar', box);
-  const [prev, next] = $$('[data-rail]', box);
-  // computador com animação: presa na tela; senão a fileira rola com o dedo/trackpad
-  const pinned = matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)');
-  let shift = 0, top0 = 0, ticking = false;
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
-  const paint = () => {
-    ticking = false;
-    let p, w;
-    if (pinned.matches) {
-      p = shift ? clamp((top0 - box.getBoundingClientRect().top) / shift, 0, 1) : 0;
-      track.style.setProperty('--x', (p * shift).toFixed(1));
-      w = view.clientWidth / (view.clientWidth + shift);
-    } else {
-      const max = view.scrollWidth - view.clientWidth;
-      p = max > 0 ? view.scrollLeft / max : 0;
-      w = view.clientWidth / view.scrollWidth;
-    }
-    foot.hidden = !(w < 0.995);
-    bar.style.setProperty('--w', w.toFixed(4));
-    bar.style.setProperty('--pos', ((p * (1 - w)) / w).toFixed(4));
-    prev.disabled = p < 0.005;
-    next.disabled = p > 0.995;
-  };
-
-  // Onde a fileira está agora (px para o lado) e quanto falta até o fim
-  const pos = () => (pinned.matches ? parseFloat(track.style.getPropertyValue('--x')) || 0 : view.scrollLeft);
-  const end = () => (pinned.matches ? shift : view.scrollWidth - view.clientWidth);
-  // Leva a fileira até x (px). No computador isso é rolar a página (a fileira
-  // acompanha); no celular é rolar a própria fileira.
-  const goTo = (x, smooth = !reduced) => {
-    x = clamp(x, 0, end());
-    const behavior = smooth ? 'smooth' : 'instant';
-    if (pinned.matches) scrollTo({ top: scrollY + box.getBoundingClientRect().top - top0 + x, behavior });
-    else view.scrollTo({ left: x, behavior });
-  };
-  // Anda um card por vez (para o lado de dir), parando sempre no começo de um card
-  const step = (dir) => {
-    const card = $('.card:not([hidden])', track);
-    if (!card) return;
-    const size = card.offsetWidth + (parseFloat(getComputedStyle(track).columnGap) || 0);
-    const now = pos();
-    const at = dir > 0 ? Math.floor(now / size + 0.02) : Math.ceil(now / size - 0.02);
-    goTo((at + dir) * size);
-  };
-  // pronta para usar: setas, teclado e trackpad
-  const onScreen = () => {
-    const r = view.getBoundingClientRect();
-    return r.bottom > 0 && r.top < innerHeight && !foot.hidden;
-  };
-  box.addEventListener('click', (e) => { const b = e.target.closest('[data-rail]'); if (b) step(+b.dataset.rail); });
-  // ← → passam os cards quando a fileira está na tela (fora de campos de texto e janelas)
-  addEventListener('keydown', (e) => {
-    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.target.closest?.('input, textarea, select, [contenteditable], .filter__panel') || $$('.modal').some((m) => !m.hidden)) return;
-    if (!onScreen()) return;
-    e.preventDefault();
-    step(e.key === 'ArrowRight' ? 1 : -1);
-  });
-  // trackpad: deslizar para o lado em cima da fileira também anda com ela
-  view.addEventListener('wheel', (e) => {
-    if (!pinned.matches || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-    const x = pos();
-    if ((e.deltaX < 0 && x <= 0) || (e.deltaX > 0 && x >= shift)) return;
-    e.preventDefault();
-    scrollBy({ top: e.deltaX, behavior: 'instant' });
-  }, { passive: false });
-  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(paint); } };
-
-  // mede quanto a fileira passa da tela e reserva essa altura de rolagem
-  const measure = () => {
-    if (pinned.matches) {
-      // tudo (busca, card com título e data, barra) cabe entre o topo e a
-      // navegação de baixo: em telas mais baixas o card fica menos largo
-      const frame = $('.card:not([hidden]) .card__frame', track);
-      if (frame) {
-        const other = sticky.offsetHeight - frame.offsetHeight;
-        const fit = Math.floor((innerHeight - 72 - 104 - other) * 4 / 3);
-        const cur = parseFloat(box.style.getPropertyValue('--card-max')) || Infinity;
-        if (Math.abs(fit - cur) > 2) box.style.setProperty('--card-max', `${Math.max(260, fit)}px`);
-      }
-      shift = Math.max(0, Math.round(track.offsetWidth - view.clientWidth));
-      const h = sticky.offsetHeight;
-      top0 = Math.round(Math.max(72, (innerHeight - 32 - h) / 2));
-      box.style.setProperty('--rail-top', `${top0}px`);
-      box.style.height = `${h + shift}px`;
-    } else {
-      shift = 0;
-      box.style.height = '';
-      box.style.removeProperty('--card-max');
-      track.style.removeProperty('--x');
-    }
-    paint();
-  };
-
-  rail.toStart = () => {
-    if (!pinned.matches) { view.scrollTo({ left: 0, behavior: reduced ? 'instant' : 'smooth' }); return; }
-    const r = box.getBoundingClientRect();
-    if (r.top < top0 - 1 && r.bottom > 0) goTo(0, false);
-  };
-
-  // Tab até um card fora da tela: rola a página até ele aparecer na fileira
-  track.addEventListener('focusin', (e) => {
-    const card = e.target.closest('.card');
-    if (!card || !pinned.matches || !shift) return;
-    const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
-    const x = parseFloat(track.style.getPropertyValue('--x')) || 0;
-    const left = card.offsetLeft - pad, right = left + card.offsetWidth - (view.clientWidth - 2 * pad);
-    if (left >= x && right <= x) return;
-    goTo(left < x ? left : right);
-  });
-
-  new ResizeObserver(measure).observe(track);
-  new ResizeObserver(measure).observe(sticky);
-  addEventListener('resize', measure, { passive: true });
-  addEventListener('scroll', onScroll, { passive: true });
-  view.addEventListener('scroll', onScroll, { passive: true });
-  pinned.addEventListener('change', measure);
-  measure();
-}
-
 function initScrollEffects() {
   if (reduced || scrollReady) return;
   scrollReady = true;

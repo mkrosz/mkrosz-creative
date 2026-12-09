@@ -254,6 +254,10 @@ alter table public.project_media add column if not exists alt text;
 alter table public.projects add column if not exists cover_alt text;
 -- og_image_url: imagem de compartilhamento (1200×630) gerada pelo painel ao salvar
 alter table public.projects add column if not exists og_image_url text;
+-- cover_variants: a capa em outros formatos, para o mosaico do site usar a que
+-- combina com o formato de cada card: { "1x1": url, "16x9": url, "21x9": url }.
+-- A capa principal (cover_url) é a 4:3.
+alter table public.projects add column if not exists cover_variants jsonb not null default '{}'::jsonb;
 
 -- ---------------------------------------------------------------------
 --  NOTIFICAÇÕES do painel (só o admin vê)
@@ -463,10 +467,11 @@ begin
   end if;
 
   if pid is null then
-    insert into public.projects (title, slug, short_description, project_date, cover_url, cover_alt, og_image_url, accent_color, published, offline, publish_at, sort_order)
+    insert into public.projects (title, slug, short_description, project_date, cover_url, cover_alt, cover_variants, og_image_url, accent_color, published, offline, publish_at, sort_order)
     values (
       payload ->> 'title', coalesce(payload ->> 'slug', ''), payload ->> 'short_description',
-      nullif(payload ->> 'project_date', '')::date, payload ->> 'cover_url', nullif(payload ->> 'cover_alt', ''), nullif(payload ->> 'og_image_url', ''), payload ->> 'accent_color',
+      nullif(payload ->> 'project_date', '')::date, payload ->> 'cover_url', nullif(payload ->> 'cover_alt', ''),
+      coalesce(payload -> 'cover_variants', '{}'::jsonb), nullif(payload ->> 'og_image_url', ''), payload ->> 'accent_color',
       coalesce((payload ->> 'published')::boolean, true),
       coalesce((payload ->> 'offline')::boolean, false),
       nullif(payload ->> 'publish_at', '')::timestamptz,
@@ -481,6 +486,7 @@ begin
       project_date = nullif(payload ->> 'project_date', '')::date,
       cover_url = payload ->> 'cover_url',
       cover_alt = nullif(payload ->> 'cover_alt', ''),
+      cover_variants = coalesce(payload -> 'cover_variants', cover_variants),
       og_image_url = coalesce(nullif(payload ->> 'og_image_url', ''), og_image_url),
       accent_color = payload ->> 'accent_color',
       published = coalesce((payload ->> 'published')::boolean, published),

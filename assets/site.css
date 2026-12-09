@@ -479,61 +479,67 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 .active-tags .chip button:hover { background: var(--surface-2); color: var(--fg); }
 .results { min-height: 1.5em; margin: 0 0 24px; font-size: 14px; color: var(--muted); }
 
-/* ---------- Projetos em fileira (estilo catálogo de streaming) ----------
-   Os cards ficam lado a lado numa fileira que ocupa a largura da tela.
-   Computador: a busca e a fileira ficam presas na tela e, ao rolar para baixo,
-   a fileira anda para o lado (1px de rolagem = 1px para o lado), sempre com
-   3 cards à vista. Quando chega no último, a página volta a descer.
-   Celular/tablet: a fileira desliza com o dedo, parando card a card. */
-/* largura da fileira: quase a tela toda (cards maiores), com uma margem pequena dos lados */
-.rail { --gap: clamp(16px, 1.8vw, 32px); --cw: min(calc(100vw - 2 * clamp(16px, 4vw, 72px)), 1880px); --per: 3; position: relative; }
-.rail__sticky { position: relative; }
-/* busca, filtros e barra acompanham a largura da fileira (o título da seção não) */
-.rail__sticky > :not(.rail__view) { margin-inline: calc((100% - var(--cw)) / 2); }
-.rail__view {
-  margin-inline: calc(50% - 50vw); padding-block: 20px 44px; margin-block: -20px -44px; /* espaço para o card subir e a sombra no hover */
-  overflow-x: clip; overflow-y: visible;
-}
+/* ---------- Projetos em mosaico ----------
+   Grade de 12 colunas: a cada 6 projetos um fica grande (8 colunas, 2 linhas),
+   alternando de lado (esquerda, depois direita); os outros ocupam 4 colunas.
+   O formato de cada card (data-shape) vem do site.js, na ordem dos visíveis.
+   Começa com 6 projetos; "Ver todos" mostra o resto ali mesmo.
+   Alinhamento: todo card tem o mesmo texto embaixo, então a imagem do grande
+   termina na mesma linha da do card ao lado; e as linhas de baixo seguem as
+   mesmas divisões do grande (8 + 4 colunas ou 3 × 4), nunca metades.
+   Sem cortar: a altura das imagens acompanha a altura da tela (o grande, com
+   a altura de dois, cabe entre o topo e a barra de navegação). cqw = largura
+   do mosaico. */
 .grid {
-  display: flex; gap: var(--gap); width: max-content; min-width: 100%;
-  padding-inline: calc((100vw - var(--cw)) / 2);
-  transform: translate3d(calc(var(--x, 0) * -1px), 0, 0); will-change: transform;
+  --gap: clamp(20px, 2.4vw, 32px);
+  --room: calc(100vh - 124px); --room: calc(100svh - 124px); /* tela menos uma folga no topo e a barra */
+  --text: 76px; /* título + data embaixo da imagem */
+  --third: calc((100cqw - 2 * var(--gap)) / 3);
+  container-type: inline-size;
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense;
+  align-items: stretch; gap: var(--gap); overflow-anchor: none;
 }
-.grid .card { flex: 0 0 calc((var(--cw) - (var(--per) - 1) * var(--gap)) / var(--per)); }
-/* os cards já entram junto com a seção (não um a um conforme passam) */
-.grid .card.reveal { opacity: 1; transform: none; }
-/* barra de progresso da fileira (neutra, mostra a parte à vista) + setas */
-.rail__foot { display: flex; align-items: center; gap: 20px; margin-top: 28px; }
-.rail__foot[hidden] { display: none; }
-.rail__bar { position: relative; flex: 1; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
-.rail__nav { display: flex; gap: 8px; }
-.rail__nav button {
-  display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-  border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer;
-  transition: border-color var(--dur-fast), background-color var(--dur-fast), opacity var(--dur-fast), transform var(--dur-fast) var(--ease);
+.grid .card { grid-column: span 4; display: flex; flex-direction: column; align-self: stretch; }
+.grid .card[data-shape="xl"] { grid-column: 1 / span 8; grid-row: span 2; }
+.grid .card[data-shape="xr"] { grid-column: 5 / span 8; grid-row: span 2; }
+.grid .card[data-shape="w"] { grid-column: span 8; }
+.grid .card[data-shape="full"] { grid-column: 1 / -1; }
+.grid .card .card__frame { aspect-ratio: auto; }
+/* a imagem não define a altura do card (senão o grande empurra as linhas) */
+.grid .card__frame img { position: absolute; inset: 0; }
+/* ao lado do grande e nas linhas de três: 4:3, achatando só o necessário para caber */
+.grid .card[data-shape="m"] .card__frame { height: min(var(--third) * .75, (var(--room) - var(--gap)) / 2 - var(--text)); }
+/* linha de baixo com um largo (8) e um normal (4): quadrado + 2:1, alinhados ao grande */
+.grid .card:is([data-shape="w"], [data-shape="b"]) .card__frame { height: min(var(--third), var(--room) - var(--text)); }
+.grid .card[data-shape="full"] .card__frame { height: min(100cqw * 9 / 21, var(--room) - var(--text)); }
+/* o grande ocupa a altura de dois cards: a imagem cresce para preencher */
+.grid .card:is([data-shape="xl"], [data-shape="xr"]) .card__frame { flex: 1; min-height: 0; }
+/* card estreito (mosaico com até ~1030px: os de 4 colunas ficam com ~320px):
+   o título tem prioridade, as tags saem (o modal mostra todas) */
+@media (min-width: 1024px) {
+  @container (max-width: 1030px) { .grid .card:is([data-shape="m"], [data-shape="b"]) .card__tags { display: none; } }
 }
-.rail__nav button:hover:not(:disabled) { border-color: var(--fg); }
-.rail__nav button:active:not(:disabled) { transform: scale(.94); }
-.rail__nav button:disabled { opacity: .35; cursor: default; }
-.rail__nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.rail__bar span { position: absolute; inset: 0 auto 0 0; width: calc(var(--w, 1) * 100%); border-radius: inherit; background: var(--fg); transform: translateX(calc(var(--pos, 0) * 100%)); }
-@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
-  .rail__sticky { position: sticky; top: var(--rail-top, 80px); }
+/* tablet: duas colunas, o grande ocupa a linha toda (imagem larga) */
+@media (max-width: 1023px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid .card, .grid .card[data-shape] { grid-column: span 1; grid-row: auto; }
+  .grid .card:is([data-shape="xl"], [data-shape="xr"], [data-shape="w"], [data-shape="full"]) { grid-column: 1 / -1; }
+  .grid .card[data-shape] .card__frame { flex: none; height: min((100cqw - var(--gap)) / 2 * .75, var(--room) - var(--text)); }
+  .grid .card:is([data-shape="xl"], [data-shape="xr"], [data-shape="w"], [data-shape="full"]) .card__frame { height: min(100cqw * 9 / 16, var(--room) - var(--text)); }
 }
-/* Computador: cards grandes — da margem esquerda até a borda da tela cabem
-   2 cards e meio (o 3º fica cortado mais ou menos na metade pela tela) */
-@media (min-width: 900px) {
-  .grid .card { flex-basis: min(calc(((100vw + var(--cw)) / 2 - 2 * var(--gap)) / 2.5), var(--card-max, 100vw)); }
-  .grid .card__title { font-size: 26px; }
+/* celular: um por linha */
+@media (max-width: 599px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .grid .card[data-shape] .card__frame { height: min(100cqw * .75, var(--room) - var(--text)); }
+  .grid .card:is([data-shape="xl"], [data-shape="xr"], [data-shape="w"], [data-shape="full"]) .card__frame { height: min(100cqw * 9 / 16, var(--room) - var(--text)); }
 }
-@media (max-width: 899px), (prefers-reduced-motion: reduce) {
-  .rail__view { overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: calc((100vw - var(--cw)) / 2); scrollbar-width: none; }
-  .rail__view::-webkit-scrollbar { display: none; }
-  .grid { transform: none; will-change: auto; }
-  .grid .card { scroll-snap-align: start; }
-}
-@media (max-width: 899px) { .rail { --per: 2; --cw: calc(min(1200px, 100vw) - 32px); } .rail__nav { display: none; } }
-@media (max-width: 599px) { .rail { --per: 1.15; } }  /* um card e a pontinha do próximo */
+/* "Ver todos": centralizado embaixo do mosaico */
+.more { display: flex; justify-content: center; margin-top: clamp(32px, 4vw, 48px); }
+.more[hidden] { display: none; }
+.more__btn { gap: 10px; }
+.more__btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-fast) var(--ease); }
+.more__btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.more__count { color: var(--muted); font-weight: 500; }
 .card {
   --rx: 0deg; --ry: 0deg; --mx: 0; --my: 0; --lift: 0px;
   position: relative; display: block; padding: 0; border: 0; text-align: left; background: none; color: inherit; cursor: pointer;
@@ -563,7 +569,7 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 .card__body { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 4px 0; transition: transform .5s var(--ease); }
 .card__body > div:first-child { flex: 1; min-width: 0; }
 .card__title { margin: 0; font-size: 22px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* uma linha só */
-.card__date { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.card__date { margin: 2px 0 0; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card__tags { display: flex; flex: none; justify-content: flex-end; gap: 6px; }
 .chip--more { font-weight: 500; padding: 0 .65em; }
 .chip--more::before { display: none; }

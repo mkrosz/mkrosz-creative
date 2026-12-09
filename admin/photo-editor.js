@@ -9,7 +9,7 @@
 //    - null, se cancelar.
 //  GIF (pode ser animado) e o que não for imagem passam direto, sem editor.
 // =====================================================================
-const RATIOS = [['Original', 0], ['1:1', 1], ['4:3', 4 / 3], ['4:5', 4 / 5], ['16:9', 16 / 9], ['9:16', 9 / 16]];
+const RATIOS = [['Original', 0], ['1:1', 1], ['4:3', 4 / 3], ['4:5', 4 / 5], ['16:9', 16 / 9], ['21:9', 21 / 9], ['9:16', 9 / 16]];
 const ADJUST = [['brightness', 'Brilho'], ['contrast', 'Contraste'], ['saturate', 'Saturação']];
 const MAX_SIDE = 2560; // maior lado do arquivo final, em pixels
 const MAX_ZOOM = 5;

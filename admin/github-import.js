@@ -3,7 +3,9 @@
 //  Carregado só quando "Importar do GitHub" ou "Atualizar do GitHub" é usado.
 //
 //  Pasta docs/imagens-portfolio do repositório:
-//    - CAPA.jpg/png/webp…   → capa do projeto
+//    - CAPA.jpg/png/webp…   → capa do projeto (4:3)
+//    - CAPA-1x1, CAPA-16x9, CAPA-21x9 → a capa nos outros formatos (opcionais):
+//      o mosaico do site usa a que combina com o formato de cada card
 //    - 1.png, 2.mp4, 3.jpg… → galeria, na ordem dos números (10 vem depois do 9).
 //      Texto depois do número vira a legenda: "2-tela-inicial.png" → "Tela inicial".
 //  Imagens viram WebP; vídeos são comprimidos (1080p) e ganham uma capa.
@@ -66,9 +68,18 @@ export function captionFromName(name = '') {
 // "meu-app_legal" → "Meu App Legal"
 export const prettyName = (name) => name.replace(/[-_.]+/g, ' ').trim().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
-// Separa os arquivos da pasta: capa, galeria em ordem e o que foi ignorado (com o motivo)
+// Formatos extras da capa: "CAPA-16x9.png", "capa_21x9.jpg", "Capa 1x1.webp"…
+export const COVER_KEYS = ['1x1', '16x9', '21x9'];
+const coverKeyOf = (base) => {
+  const m = base.match(/^capa[\s._-]*(\d+)\s*[x×._-]\s*(\d+)$/i);
+  return m ? `${m[1]}x${m[2]}` : null;
+};
+
+// Separa os arquivos da pasta: capa (e seus outros formatos), galeria em ordem
+// e o que foi ignorado (com o motivo)
 export function classifyFiles(files) {
   let cover = null;
+  const covers = {};
   const media = [];
   const skipped = [];
   for (const f of files) {
@@ -84,12 +95,20 @@ export function classifyFiles(files) {
       else cover = { ...f, mime };
       continue;
     }
+    const key = coverKeyOf(base);
+    if (key) {
+      if (!COVER_KEYS.includes(key)) skipped.push(`${f.name} (formatos de capa aceitos: ${COVER_KEYS.join(', ')})`);
+      else if (mime.startsWith('video')) skipped.push(`${f.name} (a capa precisa ser uma imagem)`);
+      else if (covers[key]) skipped.push(`${f.name} (já existe outra CAPA-${key})`);
+      else covers[key] = { ...f, mime };
+      continue;
+    }
     const num = base.match(/^(\d+)(?:$|[\s._-])/);
     if (!num) { skipped.push(`${f.name} (o nome não é CAPA nem um número)`); continue; }
     media.push({ ...f, mime, n: Number(num[1]) });
   }
   media.sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));
-  return { cover, media, skipped };
+  return { cover, covers, media, skipped };
 }
 
 // Ordena repositórios. Nos dois sentidos alfabéticos, nomes que começam com
@@ -192,12 +211,12 @@ export async function importRepo(fullName, deps, { say = () => {}, signal }) {
     folderFiles(repo.full_name, signal),
     gh(`/repos/${repo.full_name}/languages`, signal).catch(() => null),
   ]);
-  const { cover, media, skipped } = classifyFiles(files || []);
+  const { cover, covers, media, skipped } = classifyFiles(files || []);
   const notes = [];
   if (!files) notes.push('O repositório não tem a pasta docs/imagens-portfolio: vieram só as informações.');
   else if (!cover && !media.length) notes.push('A pasta docs/imagens-portfolio não tem CAPA nem arquivos numerados.');
 
-  const queue = [...(cover ? [cover] : []), ...media];
+  const queue = [...(cover ? [cover] : []), ...Object.values(covers), ...media];
   const done = new Map();
   for (const [k, f] of queue.entries()) {
     const step = `Arquivo ${k + 1} de ${queue.length}`;
@@ -238,6 +257,7 @@ export async function importRepo(fullName, deps, { say = () => {}, signal }) {
       short_description: repo.description || '',
       project_date: (repo.created_at || '').slice(0, 10),
       cover_url: done.get(cover)?.url || '',
+      cover_variants: Object.fromEntries(Object.entries(covers).filter(([, f]) => done.has(f)).map(([k, f]) => [k, done.get(f).url])),
       published: false,
       tag_ids,
       media: media.filter((f) => done.has(f)).map((f) => done.get(f)),
@@ -249,18 +269,20 @@ export async function importRepo(fullName, deps, { say = () => {}, signal }) {
 // ---------------------------------------------------------------------
 //  Atualizar um projeto que veio do GitHub
 // ---------------------------------------------------------------------
-// state: { links, media, cover_url } atuais (no editor). Mantém o que não mudou
+// state: { links, media, cover_url, cover_variants } atuais (no editor). Mantém o que não mudou
 // (inclusive legendas editadas), traz o que é novo ou foi trocado no repositório,
 // tira o que saiu de lá e deixa no fim as mídias enviadas à mão.
 // deps: { upload, confirm(title, text, ok) }
-// Devolve { unchanged } | { media, cover_url, summary, skipped } | null (desistiu).
+// Devolve { unchanged } | { media, cover_url, cover_variants, summary, skipped } | null (desistiu).
 export async function syncFromGitHub(state, deps, { say = () => {}, signal }) {
   const full = state.links.map((l) => repoKey(l.url)).find(Boolean);
   if (!full) throw friendly('Este projeto não tem um link do GitHub. Adicione o link do repositório na aba Links.');
   say('Lendo a pasta docs/imagens-portfolio…');
   const files = await folderFiles(full, signal);
   if (!files) throw friendly('O repositório não tem a pasta docs/imagens-portfolio (ou não é público).');
-  const { cover, media, skipped } = classifyFiles(files);
+  const { cover, covers, media, skipped } = classifyFiles(files);
+  const variants = { ...(state.cover_variants || {}) };
+  const newVariants = Object.entries(covers).filter(([k, f]) => tagOf(variants[k]) !== shaOf(f));
 
   const fromGh = state.media.filter((m) => tagOf(m.url));
   const have = new Map(fromGh.map((m) => [tagOf(m.url), m]));
@@ -270,17 +292,18 @@ export async function syncFromGitHub(state, deps, { say = () => {}, signal }) {
   const newCover = cover && tagOf(state.cover_url) !== shaOf(cover) ? cover : null;
   const reordered = fromGh.map((m) => tagOf(m.url)).filter((t) => wanted.has(t)).join() !== media.map(shaOf).filter((t) => have.has(t)).join();
 
-  if (!fresh.length && !gone && !newCover && !reordered) return { unchanged: true, skipped };
+  if (!fresh.length && !gone && !newCover && !newVariants.length && !reordered) return { unchanged: true, skipped };
   const plural = (n, one, many) => (n === 1 ? one : many);
   const parts = [
     fresh.length && `${fresh.length} ${plural(fresh.length, 'mídia nova ou trocada', 'mídias novas ou trocadas')}`,
     gone && `${gone} ${plural(gone, 'saiu', 'saíram')} do repositório`,
     newCover && 'capa nova',
+    newVariants.length && `capa em ${plural(newVariants.length, 'outro formato', 'outros formatos')} (${newVariants.map(([k]) => k).join(', ')})`,
     reordered && 'ordem diferente',
   ].filter(Boolean);
   if (!(await deps.confirm('Atualizar do GitHub?', `Mudou: ${parts.join(', ')}. As alterações entram no editor; nada vai para o site até você salvar o projeto.`, 'Atualizar'))) return null;
 
-  const queue = [...(newCover ? [newCover] : []), ...fresh];
+  const queue = [...(newCover ? [newCover] : []), ...newVariants.map(([, f]) => f), ...fresh];
   const brought = new Map();
   for (const [k, f] of queue.entries()) {
     const step = `Trazendo ${k + 1} de ${queue.length}`;
@@ -294,6 +317,7 @@ export async function syncFromGitHub(state, deps, { say = () => {}, signal }) {
   }
   return {
     cover_url: newCover ? brought.get(newCover)?.url || state.cover_url : state.cover_url,
+    cover_variants: { ...variants, ...Object.fromEntries(newVariants.filter(([, f]) => brought.has(f)).map(([k, f]) => [k, brought.get(f).url])) },
     media: [...media.map((f) => have.get(shaOf(f)) || brought.get(f)).filter(Boolean), ...state.media.filter((m) => !tagOf(m.url))],
     summary: parts.join(', '),
     skipped,
@@ -347,7 +371,7 @@ export function repoBrowser(deps) {
       <button class="btn btn--ghost btn--sm gh-more" type="button" data-gh-more data-no-dirty hidden>Mostrar mais</button>
       <label class="field gh-other"><span>Ou cole o link de outro repositório público</span>
         <input class="input" type="text" data-gh-url data-no-dirty placeholder="https://github.com/usuario/repositorio" autocomplete="off" spellcheck="false"></label>
-      <p class="muted small gh-rules">Imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: <strong>CAPA</strong> vira a capa e <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
+      <p class="muted small gh-rules">Imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: <strong>CAPA</strong> vira a capa (4:3), <strong>CAPA-1x1</strong>, <strong>CAPA-16x9</strong> e <strong>CAPA-21x9</strong> (opcionais) viram a capa nos outros formatos do mosaico e <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
       <p class="form-error" data-gh-error hidden></p>
     </div>`;
 

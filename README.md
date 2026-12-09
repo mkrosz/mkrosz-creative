@@ -333,7 +333,30 @@ Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **
 
 **Agendar publicação:** no campo **Publicar em** (aba Informações), escolha dia e hora e clique em **Publicar no site**. O projeto fica com o selo **Agendado** no painel e só aparece no site a partir dessa hora (quem garante é o banco, não o navegador). Vazio = aparece na hora.
 
+**Capa em vários formatos:** no site, os projetos ficam num mosaico com cards de formatos diferentes (o grande, os do lado, o largo e o quadrado), e o formato de cada um também muda com o tamanho da tela. Uma capa só acabaria recortada de um jeito estranho em algum deles. Por isso, na aba **Capa & tags**, além da **Capa (4:3)**, que é a principal, há **Outros formatos da capa**, todos opcionais:
+
+| Campo | Formato | Onde costuma aparecer |
+| ----- | ------- | --------------------- |
+| Capa | 4:3 | cards do lado e telas grandes; também é a capa usada fora do mosaico |
+| Quadrada | 1:1 | card quadrado da linha de baixo |
+| Larga | 16:9 | card grande em telas mais baixas, tablet e celular |
+| Panorâmica | 21:9 | card largo da linha de baixo |
+
+Cada campo aceita uma imagem própria ou tem **Recortar da capa**, que abre a capa principal no editor já travado naquele formato: você só arrasta para escolher o enquadramento.
+
+**Como o site escolhe a capa de cada card:** ele mede a moldura do card na tela (largura ÷ altura) e usa, entre as capas que o projeto tem, a de formato mais próximo. Por exemplo, uma moldura de 2:1 fica mais perto da 16:9 do que da 4:3. A comparação é feita em escala de proporção, para "o dobro" e "a metade" contarem igual. Ele refaz a escolha quando a tela muda de tamanho, quando um filtro muda o mosaico e no **Ver todos**. Se o projeto não tem nenhum formato extra, todos os cards usam a capa principal, recortada para caber, como antes. Os formatos ficam no banco na coluna `cover_variants` do projeto (`{ "1x1": …, "16x9": …, "21x9": … }`).
+
 **Preencher a partir de um link:** cole o link do site, Dribbble, YouTube… e clique em **Preencher**. Vêm o título, a descrição e a imagem de capa da página, e o link entra na aba Links. Só preenche o que estiver vazio. Alguns sites (como o **Behance**) bloqueiam a leitura automática das páginas; nesse caso aparece um aviso e é só preencher à mão.
+
+**Como o Preencher acha a imagem de um site:** quem lê a página é a função `assistente` do Supabase, porque o navegador não pode ler páginas de outros sites. Ela baixa o HTML (até 3 MB) e procura as etiquetas que os sites colocam para aparecer bonitos quando o link é compartilhado no WhatsApp, LinkedIn etc. Fica valendo a primeira que existir, nesta ordem:
+
+| O quê | Etiquetas procuradas, na ordem |
+| ----- | ------------------------------ |
+| Imagem de capa | `og:image:secure_url`, `og:image`, `og:image:url`, `twitter:image`, `twitter:image:src` |
+| Título | `og:title`, `twitter:title` e, sem elas, o `<title>` da página |
+| Descrição | `og:description`, `twitter:description`, `description` |
+
+O endereço da imagem pode ser relativo: ele é completado com o endereço da página. A imagem só é aceita se for **JPG, PNG, WebP, AVIF ou GIF** de até **15 MB**. Ela vai para o storage do portfólio, então o site não depende do site original. Se a página não tiver nenhuma dessas etiquetas, ou a imagem não servir, vêm só o título e a descrição. Por segurança, só são lidos endereços públicos (nada de `localhost` ou rede interna), inclusive depois de redirecionamentos. A imagem entra como **Capa (4:3)**; os outros formatos você recorta dela com **Recortar da capa**.
 
 **Descrição com IA (automática):** assim que o projeto tem nome e a descrição está vazia (ou veio da importação do GitHub ou de um link), a IA escreve a descrição curta sozinha (até ~280 caracteres) com o nome, as tags e o README do GitHub (se o projeto tiver o link), no tom das descrições que você já tem. Se você começar a digitar na descrição, ela não mexe mais. **Gerar outra** pede um novo texto e **Desfazer** volta o anterior. Se a IA falhar, aparece em vermelho **"A IA parou: …"** com o motivo, e a descrição fica como estava. Usa o Google Gemini (grátis).
 
@@ -352,15 +375,27 @@ Escolha um e clique em **Importar**. As imagens e vídeos vêm da pasta **`docs/
 
 | Arquivo na pasta | Vira |
 | ---------------- | ---- |
-| `CAPA.jpg` (ou `.png`, `.webp`…; maiúscula ou minúscula) | a **capa** do projeto |
+| `CAPA.jpg` (ou `.png`, `.webp`…; maiúscula ou minúscula) | a **capa** do projeto (4:3) |
+| `CAPA-1x1.jpg`, `CAPA-16x9.jpg`, `CAPA-21x9.jpg` (opcionais) | a capa nos **outros formatos**: no mosaico do site, cada card usa a que combina com o formato dele (sem elas, recorta a capa principal) |
 | `1.png`, `2.mp4`, `3.jpg`… | a **galeria**, na ordem dos números (o `10` vem depois do `9`). Pode ter texto depois do número: `2-tela-inicial.png` |
 | qualquer outro nome ou formato | fica de fora, com um aviso dizendo qual e por quê |
+
+**Como o painel identifica as imagens no GitHub:**
+
+1. **A pasta:** primeiro pede ao GitHub exatamente `docs/imagens-portfolio`. Se não existir, procura parte por parte sem diferenciar maiúsculas, então `Docs/Imagens-Portfolio` também vale. Sem a pasta, o projeto vem só com as informações (nome, descrição, links e tags).
+2. **Cada arquivo pelo nome**, ignorando maiúsculas e minúsculas:
+   - nome exatamente `capa` → a capa principal (4:3);
+   - `capa` + formato → a capa naquele formato. Entre `capa` e o formato pode haver `-`, `_`, `.` ou espaço, e entre os números `x`, `×`, `-` ou `_`: `CAPA-16x9.png`, `capa_21x9.jpg`, `Capa 1x1.webp` e `capa-16-9.png` valem. Só 1x1, 16x9 e 21x9 são aceitos; `CAPA-4x5` fica de fora com aviso;
+   - começa com um número, sozinho ou seguido de `-`, `_`, `.` ou espaço → galeria, ordenada pelo **valor** do número (o `10` vem depois do `9`). O texto depois do número vira a legenda;
+   - qualquer outro nome → fica de fora, e o aviso diz qual arquivo e por quê.
+3. **O tipo** vem da extensão. Capa em vídeo, uma segunda `CAPA` (ou uma segunda `CAPA-16x9`), subpastas, arquivos maiores que 50 MB e arquivos no Git LFS também ficam de fora, cada um com o motivo.
+4. **O que já veio:** cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome. Esse código muda quando o arquivo muda, e é assim que o **Atualizar do GitHub** sabe o que é novo, o que foi trocado e o que saiu, inclusive nos formatos da capa.
 
 Formatos aceitos: JPG, PNG, WebP, AVIF e GIF (imagens) e MP4, WebM e MOV (vídeos), até 50 MB cada. Os arquivos são **copiados para o storage do portfólio**, então o site não depende do GitHub. Imagens viram WebP; vídeos são comprimidos em 1080p e ganham uma capa (o quadro de ~1 s). Do repositório também vêm o nome (`meu-app` vira "Meu App"), a descrição, a data de criação, um link **GitHub**, o link do site (se o repositório tiver *website*) e as tags: os *topics* e as **linguagens** do repositório que já existem como tag entram marcados; os outros aparecem como **Sugeridas pelo GitHub** (um clique cria a tag).
 
 No fim abre o editor do projeto já preenchido: **nada é publicado sozinho**. Revise e clique em **Publicar no site** ou **Salvar como rascunho**; fechar sem salvar apaga os arquivos que foram copiados. Se o repositório já foi importado antes, o painel avisa. Limites: só repositórios públicos, arquivos guardados no Git LFS não vêm, e o GitHub permite 60 consultas por hora sem login (cada importação usa cerca de 3).
 
-**Atualizar do GitHub:** num projeto que tem o link do repositório, a aba **Mídias** mostra **Atualizar do GitHub**. Ele compara a pasta com o projeto e diz o que mudou antes de aplicar: traz as mídias novas ou trocadas, tira as que saíram do repositório, segue a ordem dos números e troca a capa se ela mudou. O que não mudou fica como está (inclusive as legendas que você editou), e as mídias enviadas à mão ficam no fim. Nada vai para o site até você salvar. Funciona para projetos importados a partir desta versão: cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome, e é assim que ele sabe o que já veio.
+**Atualizar do GitHub:** num projeto que tem o link do repositório, a aba **Mídias** mostra **Atualizar do GitHub**. Ele compara a pasta com o projeto e diz o que mudou antes de aplicar: traz as mídias novas ou trocadas, tira as que saíram do repositório, segue a ordem dos números e troca a capa (e os formatos `CAPA-1x1`, `CAPA-16x9`, `CAPA-21x9`) se ela mudou. O que não mudou fica como está (inclusive as legendas que você editou), e as mídias enviadas à mão ficam no fim. Nada vai para o site até você salvar. Funciona para projetos importados a partir desta versão: cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome, e é assim que ele sabe o que já veio.
 
 Em listas com mais de um item (projetos, tags, trajetória, redes sociais), **Editar posições** deixa **segurar e arrastar** cada item para o lugar desejado; a nova ordem é salva ao soltar (em Projetos e Trajetória também dá para ordenar pela data). Nas mídias e nos links de um projeto é igual, sem precisar ligar nada. Dá para arrastar pela alça de pontinhos (no celular) ou, com o mouse, pelo item inteiro; com a alça em foco, as setas do teclado também movem. Fechar uma edição ou trocar de seção sem salvar pede confirmação.
 

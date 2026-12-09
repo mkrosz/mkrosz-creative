@@ -563,6 +563,8 @@ document.addEventListener('click', (e) => {
   if (clear) setUpload(clear.closest('[data-upload]'), '');
   const edit = e.target.closest('[data-upload-edit]');
   if (edit) editUploaded(edit.closest('[data-upload]'));
+  const from = e.target.closest('[data-cover-from]');
+  if (from) coverFromMain(from);
   const rm = e.target.closest('[data-list-remove]');
   if (rm) {
     const wrap = rm.closest('[data-list]');
@@ -648,7 +650,8 @@ async function reeditImage(url, folder, opts = {}) {
     toast('Esse tipo de imagem não pode ser editado.', 'error');
     return null;
   }
-  const edited = await editBeforeUpload(file, { ...opts, reedit: true, initial: ed?.s });
+  // fresh: recorte novo (outro formato), sem reaproveitar o enquadramento salvo
+  const edited = await editBeforeUpload(file, { ...opts, reedit: true, initial: opts.fresh ? undefined : ed?.s });
   if (!edited || edited === file) return null;
   try {
     const next = await db.upload(edited, folder, 'image/*');
@@ -667,6 +670,22 @@ async function editUploaded(box) {
     if (next) setUpload(box, next, 'image');
   } finally {
     box.classList.remove('is-busy');
+  }
+}
+// "Recortar da capa": abre a capa principal no editor, já no formato do campo
+async function coverFromMain(btn) {
+  const form = btn.closest('form');
+  const main = form?.elements.cover_url?.value;
+  if (!main) { toast('Envie a capa principal primeiro.', 'error'); return; }
+  const box = btn.closest('.cover-variant').querySelector('[data-upload]');
+  box.classList.add('is-busy');
+  btn.disabled = true;
+  try {
+    const next = await reeditImage(main, box.dataset.folder, { ratio: +box.dataset.ratio, title: `Recortar: ${box.dataset.label}`, fresh: true });
+    if (next) setUpload(box, next, 'image');
+  } finally {
+    box.classList.remove('is-busy');
+    btn.disabled = false;
   }
 }
 async function uploadInto(box, picked) {
@@ -1858,12 +1877,21 @@ const PROJECT_INFO_FIELDS = [
   f('publish_at', 'Publicar em', 'datetime-local', { help: 'Opcional. Com data e hora, o projeto publicado só aparece no site a partir delas. Vazio = aparece assim que publicar.' }),
 ];
 const PROJECT_LOOK_FIELDS = [
-  f('cover_url', 'Capa', 'image', { full: true, folder: 'projetos', ratio: 4 / 3, help: 'Aparece no card. Sem capa, usa a primeira imagem da galeria.' }),
+  f('cover_url', 'Capa (4:3)', 'image', { full: true, folder: 'projetos', ratio: 4 / 3, help: 'A capa principal: aparece nos cards. Sem capa, usa a primeira imagem da galeria. Os outros formatos (abaixo) são opcionais.' }),
   f('cover_alt', 'Texto alternativo da capa', 'text', { full: true, placeholder: 'A IA escreve sozinha quando houver capa', help: 'Descreve a capa para quem usa leitor de tela e para o Google. A IA escreve; você pode ajustar.' }),
   f('accent_color', 'Cor do projeto', 'color', { help: 'Cor do brilho do card. Enquanto você não escolher uma, ela vem sozinha da capa.' }),
   f('slug', 'Slug', 'text', { help: 'Link direto: #projeto/slug. Vazio = gerado pelo nome.' }),
 ];
-const PROJECT_FIELDS = [...PROJECT_INFO_FIELDS, ...PROJECT_LOOK_FIELDS];
+// A capa em outros formatos: o mosaico do site tem cards de formatos diferentes
+// e usa a capa que mais combina com cada um (sem ela, recorta a principal).
+const COVER_VARIANTS = [
+  { key: '1x1', ratio: 1, label: 'Quadrada (1:1)', use: 'cards quadrados' },
+  { key: '16x9', ratio: 16 / 9, label: 'Larga (16:9)', use: 'tablet e telas baixas' },
+  { key: '21x9', ratio: 21 / 9, label: 'Panorâmica (21:9)', use: 'cards largos' },
+];
+const COVER_FIELDS = COVER_VARIANTS.map((v) => f(`cover_${v.key}`, v.label, 'image', { folder: 'projetos', ratio: v.ratio }));
+const coverVariantsOf = (fields) => Object.fromEntries(COVER_VARIANTS.map((v) => [v.key, fields[`cover_${v.key}`] || '']).filter(([, u]) => u));
+const PROJECT_FIELDS = [...PROJECT_INFO_FIELDS, ...PROJECT_LOOK_FIELDS, ...COVER_FIELDS];
 // mídia que tem imagem para descrever (texto alternativo): foto, ou vídeo com capa
 const imgSrcOfMedia = (m) => (!m?.url || m.type === 'embed' || youtubeId(m.url) ? '' : m.type === 'video' ? (m.poster || '') : m.url);
 
@@ -1995,6 +2023,8 @@ function editProject(p, opts = {}) {
   const media = structuredClone(p.media || []);
   const links = structuredClone(p.links || []);
   const view = { ...p, publish_at: toLocalInput(p.publish_at) };
+  // formatos extras da capa: do banco (cover_variants) ou de um rascunho recuperado
+  COVER_VARIANTS.forEach((v) => { view[`cover_${v.key}`] = p[`cover_${v.key}`] ?? p.cover_variants?.[v.key] ?? ''; });
   // Tags escolhidas: as que já existem (com id) e as novas (só nome + cor)
   const chosen = opts.chosen
     ? opts.chosen.map((t) => (t.id ? DATA.tags.find((x) => x.id === t.id) : t)).filter(Boolean)
@@ -2041,6 +2071,13 @@ function editProject(p, opts = {}) {
       </section>
       <section class="pane" data-pane="look" role="tabpanel" hidden>
         <div class="form-grid">${PROJECT_LOOK_FIELDS.map((fd) => fieldHtml(fd, view[fd.key])).join('')}</div>
+        <div class="cover-variants">
+          <span class="field-label">Outros formatos da capa${tip('Opcional. No site, cada card do mosaico tem um formato; ele usa a capa que mais combina com o card, para a imagem não ficar cortada de um jeito estranho. Sem um formato, recorta a capa principal. “Recortar da capa” abre a capa principal para você escolher o enquadramento.')}</span>
+          <div class="cover-variants__grid">${COVER_VARIANTS.map((v, i) => `<div class="cover-variant">
+            ${fieldHtml(COVER_FIELDS[i], view[COVER_FIELDS[i].key])}
+            <button class="btn btn--ghost btn--sm" type="button" data-cover-from="${v.key}">Recortar da capa</button>
+          </div>`).join('')}</div>
+        </div>
         <div class="field tags-field">
           <span class="field-label">Tags${tip('Digite para achar uma tag que já existe; se não existir, aperte Enter para criar.')}</span>
           <div class="tag-bar">
@@ -2116,9 +2153,12 @@ function editProject(p, opts = {}) {
           console.warn('Imagem de compartilhamento não gerada:', err);
         }
       }
+      const cover_variants = coverVariantsOf(fields);
+      COVER_VARIANTS.forEach((v) => delete fields[`cover_${v.key}`]);
       const payload = {
         ...(isNew ? {} : { id: p.id }),
         ...fields,
+        cover_variants,
         og_image_url,
         publish_at: fromLocalInput(fields.publish_at),
         slug: fields.slug || '',
@@ -2772,7 +2812,7 @@ function editProject(p, opts = {}) {
     try {
       const { syncFromGitHub } = await import('./github-import.js');
       const res = await syncFromGitHub(
-        { links, media, cover_url: coverInput.value },
+        { links, media, cover_url: coverInput.value, cover_variants: coverVariantsOf(readFields($('#drawer-form'), COVER_FIELDS)) },
         { upload: (file, o) => db.upload(file, 'projetos', 'image/*,video/*', o), confirm: confirmDialog },
         { say: (m) => { status.textContent = m; }, signal: ctrl.signal },
       );
@@ -2782,6 +2822,11 @@ function editProject(p, opts = {}) {
       } else {
         media.splice(0, media.length, ...res.media);
         if (res.cover_url !== coverInput.value) setUpload(coverBox, res.cover_url, 'image');
+        COVER_VARIANTS.forEach((v) => {
+          const input = $(`#drawer-body input[name="cover_${v.key}"]`);
+          const url = res.cover_variants?.[v.key] || '';
+          if (input && url && url !== input.value) setUpload(input.closest('[data-upload]'), url, 'image');
+        });
         drawerDirty = true;
         drawMedia();
         queueDraft();
