@@ -421,8 +421,13 @@ export async function certificateImage(src) {
 // ---------------------------------------------------------------------
 //  Carrossel para os posts (1080×1350, JPEG — o Instagram só aceita JPEG):
 //  capa com o nome do projeto → imagens da galeria → "veja o projeto".
+//  slides: a sequência escolhida na Divulgação, em ordem, com itens
+//  { kind: 'capa' } | { kind: 'foto', src, caption } | { kind: 'final' }.
+//  Sem slides: capa + até 8 imagens + final (o padrão ao criar os posts).
 // ---------------------------------------------------------------------
-export async function postSlides({ title, site = '', url = '', color = '', cover = '', images = [] }) {
+export async function postSlides({ title, site = '', url = '', color = '', cover = '', images = [], slides = null }) {
+  const plan = slides || [{ kind: 'capa' }, ...images.slice(0, 8).map((it) => ({ kind: 'foto', ...it })), { kind: 'final' }];
+  const swipe = plan.length > 1; // "Arraste para ver" só faz sentido em carrossel
   const W = 1080, H = 1350;
   const accent = /^#[0-9a-f]{6}$/i.test(color) ? color : '#2f7bff';
   const font = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif';
@@ -443,8 +448,8 @@ export async function postSlides({ title, site = '', url = '', color = '', cover
   };
   const files = [];
 
-  // 1. capa
-  {
+  // capa com o nome do projeto
+  async function drawCapa() {
     const [c, g] = canvas();
     g.fillStyle = '#01040c'; g.fillRect(0, 0, W, H);
     // a capa vai até 74% da altura e o degradê termina exatamente ali (sem emenda)
@@ -464,15 +469,17 @@ export async function postSlides({ title, site = '', url = '', color = '', cover
     g.fillStyle = '#fff';
     lines.forEach((l, i) => g.fillText(l, 80, H - 420 + i * size * 1.1));
     g.fillStyle = accent; g.fillRect(80, H - 110, 110, 7);
-    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `500 28px ${font}`;
-    g.fillText('Arraste para ver →', W - 80 - g.measureText('Arraste para ver →').width, H - 122);
-    files.push(await toFile(c, 1));
+    if (swipe) {
+      g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `500 28px ${font}`;
+      g.fillText('Arraste para ver →', W - 80 - g.measureText('Arraste para ver →').width, H - 122);
+    }
+    files.push(await toFile(c, files.length + 1));
   }
 
-  // 2. imagens da galeria (até 8): imagem inteira sobre um fundo desfocado dela mesma
-  for (const it of images.slice(0, 8)) {
+  // imagem do projeto: inteira sobre um fundo desfocado dela mesma
+  async function drawFoto(it) {
     let img;
-    try { img = await loadImage(it.src); } catch { continue; }
+    try { img = await loadImage(it.src); } catch { return; }
     const [c, g] = canvas();
     g.fillStyle = '#01040c'; g.fillRect(0, 0, W, H);
     g.filter = 'blur(48px) brightness(.45) saturate(1.2)';
@@ -495,8 +502,8 @@ export async function postSlides({ title, site = '', url = '', color = '', cover
     files.push(await toFile(c, files.length + 1));
   }
 
-  // 3. final: chamada para o projeto completo
-  {
+  // final: chamada para o projeto completo
+  async function drawFinal() {
     const [c, g] = canvas();
     const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, '#01040c'); bg.addColorStop(1, '#071430');
@@ -515,6 +522,14 @@ export async function postSlides({ title, site = '', url = '', color = '', cover
     const s = site || '';
     g.fillText(s, (W - g.measureText(s).width) / 2, H - 140);
     files.push(await toFile(c, files.length + 1));
+  }
+
+  for (const it of plan.slice(0, 10)) {
+    const n = files.length;
+    if (it.kind === 'capa') await drawCapa();
+    else if (it.kind === 'final') await drawFinal();
+    else await drawFoto(it);
+    if (files.length > n) files[n].slide = it; // de qual item veio (uma imagem que não abriu fica de fora)
   }
   return files;
 }

@@ -150,7 +150,10 @@ async function callback(network: string, url: URL) {
 // ---------------------------------------------------------------------
 //  Publicar
 // ---------------------------------------------------------------------
-type Img = { url: string; alt?: string };
+// Cada item do post: uma imagem já montada (JPEG) ou, no formato vídeo, o vídeo
+// do projeto (type: 'video'). kind/src/caption são só para o painel refazer a montagem.
+type Img = { url: string; alt?: string; type?: string; poster?: string };
+const isVideo = (list: Img[]) => list[0]?.type === 'video';
 
 // LinkedIn usa a versão da API por mês (AAAAMM); 2 meses atrás é sempre válida
 function liVersion() {
@@ -175,6 +178,36 @@ async function postLinkedIn(acc: Record<string, string>, caption: string, images
     if (res.status === 401) throw new Friendly('A conexão com o LinkedIn venceu: conecte de novo na Divulgação.');
     throw new Friendly(`LinkedIn recusou ${what} (${res.status}): ${t.slice(0, 200)}`);
   };
+  // vídeo: sobe em partes (LinkedIn) e o post leva o vídeo no lugar das imagens
+  if (isVideo(images)) {
+    const bytes = new Uint8Array(await (await fetch(images[0].url)).arrayBuffer());
+    const init = await fetch('https://api.linkedin.com/rest/videos?action=initializeUpload', {
+      method: 'POST', headers,
+      body: JSON.stringify({ initializeUploadRequest: { owner: author, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false } }),
+    });
+    if (!init.ok) await fail(init, 'o vídeo');
+    const { value } = await init.json();
+    const parts: string[] = [];
+    for (const ins of value.uploadInstructions || []) {
+      const up = await fetch(ins.uploadUrl, { method: 'PUT', headers: { Authorization: `Bearer ${acc.access_token}`, 'Content-Type': 'application/octet-stream' }, body: bytes.slice(ins.firstByte, ins.lastByte + 1) });
+      if (!up.ok) await fail(up, 'o envio do vídeo');
+      parts.push(up.headers.get('etag') || '');
+    }
+    const fin = await fetch('https://api.linkedin.com/rest/videos?action=finalizeUpload', {
+      method: 'POST', headers,
+      body: JSON.stringify({ finalizeUploadRequest: { video: value.video, uploadToken: value.uploadToken || '', uploadedPartIds: parts } }),
+    });
+    if (!fin.ok) await fail(fin, 'o vídeo');
+    for (let i = 0; i < 30; i++) {
+      const r = await fetch(`https://api.linkedin.com/rest/videos/${encodeURIComponent(value.video)}`, { headers });
+      const st = r.ok ? (await r.json()).status : '';
+      if (st === 'AVAILABLE') break;
+      if (st === 'PROCESSING_FAILED') throw new Friendly('O LinkedIn não conseguiu processar o vídeo.');
+      await wait(3000);
+    }
+    return await liPost({ media: { id: value.video, title: (images[0].alt || '').slice(0, 200) } });
+  }
+
   const ids: { id: string; altText: string }[] = [];
   for (const img of images.slice(0, 20)) {
     const init = await fetch('https://api.linkedin.com/rest/images?action=initializeUpload', { method: 'POST', headers, body: JSON.stringify({ initializeUploadRequest: { owner: author } }) });
@@ -194,22 +227,26 @@ async function postLinkedIn(acc: Record<string, string>, caption: string, images
     }
   }
   const content = ids.length > 1 ? { multiImage: { images: ids } } : ids.length ? { media: { id: ids[0].id, altText: ids[0].altText } } : undefined;
-  const res = await fetch('https://api.linkedin.com/rest/posts', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      author,
-      commentary: liText(caption),
-      visibility: 'PUBLIC',
-      distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
-      ...(content ? { content } : {}),
-      lifecycleState: 'PUBLISHED',
-      isReshareDisabledByAuthor: false,
-    }),
-  });
-  if (!res.ok) await fail(res, 'o post');
-  const urn = res.headers.get('x-restli-id') || '';
-  return urn ? `https://www.linkedin.com/feed/update/${urn}/` : 'https://www.linkedin.com/in/me/recent-activity/all/';
+  return await liPost(content);
+
+  async function liPost(content?: Record<string, unknown>) {
+    const res = await fetch('https://api.linkedin.com/rest/posts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        author,
+        commentary: liText(caption),
+        visibility: 'PUBLIC',
+        distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
+        ...(content ? { content } : {}),
+        lifecycleState: 'PUBLISHED',
+        isReshareDisabledByAuthor: false,
+      }),
+    });
+    if (!res.ok) await fail(res, 'o post');
+    const urn = res.headers.get('x-restli-id') || '';
+    return urn ? `https://www.linkedin.com/feed/update/${urn}/` : 'https://www.linkedin.com/in/me/recent-activity/all/';
+  }
 }
 
 async function postInstagram(acc: Record<string, string>, caption: string, images: Img[]) {
@@ -227,18 +264,22 @@ async function postInstagram(acc: Record<string, string>, caption: string, image
   const list = images.slice(0, 10);
   if (!list.length) throw new Friendly('O Instagram precisa de pelo menos uma imagem.');
   let container: string;
-  if (list.length === 1) {
+  // vídeo vira Reels (também aparece no feed); o processamento é mais demorado
+  const video = isVideo(list);
+  if (video) {
+    container = (await call(`${acc.account_id}/media`, { media_type: 'REELS', video_url: list[0].url, caption, share_to_feed: 'true', ...(list[0].poster ? { cover_url: list[0].poster } : {}) })).id;
+  } else if (list.length === 1) {
     container = (await call(`${acc.account_id}/media`, { image_url: list[0].url, caption, alt_text: list[0].alt || '' })).id;
   } else {
     const children: string[] = [];
     for (const img of list) children.push((await call(`${acc.account_id}/media`, { image_url: img.url, is_carousel_item: 'true', alt_text: img.alt || '' })).id);
     container = (await call(`${acc.account_id}/media`, { media_type: 'CAROUSEL', children: children.join(','), caption })).id;
   }
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < (video ? 40 : 30); i++) {
     const { status_code } = await call(container, { fields: 'status_code' }, 'GET');
     if (status_code === 'FINISHED') break;
-    if (status_code === 'ERROR' || status_code === 'EXPIRED') throw new Friendly('O Instagram não conseguiu processar as imagens.');
-    await wait(2000);
+    if (status_code === 'ERROR' || status_code === 'EXPIRED') throw new Friendly(`O Instagram não conseguiu processar ${video ? 'o vídeo' : 'as imagens'}.`);
+    await wait(video ? 3000 : 2000);
   }
   const { id } = await call(`${acc.account_id}/media_publish`, { creation_id: container });
   const { permalink } = await call(id, { fields: 'permalink' }, 'GET');

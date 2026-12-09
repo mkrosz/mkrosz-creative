@@ -1088,25 +1088,25 @@ const SECTIONS = [
     html: () => `
       <div class="eggs">
         <article class="card-box egg">
-          <p class="egg__icon" aria-hidden="true">🚀</p>
+          <p class="egg__icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15c-1.5 1.3-2 4-2 6 2 0 4.7-.5 6-2"/><path d="M9 18c-1.7-.3-2.7-1.3-3-3l7.4-8.6A8 8 0 0 1 20 3.5a8 8 0 0 1-2.9 6.6z"/><path d="M8.5 11.5 5 11l2.5-3.5h4M12.5 15.5 13 19l3.5-2.5v-4"/></svg></p>
           <h3>Nave escondida</h3>
           <p><strong>Como ativar:</strong> clique <strong>7 vezes</strong> no buraco negro do topo do site em até 4 segundos (no celular, toque 7 vezes).</p>
           <p><strong>O que acontece:</strong> uma navezinha escapa do buraco negro e 10 estrelas aparecem pela tela. Pilote com as <kbd>setas</kbd> ou <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> (ou só mova o mouse que ela segue) e colete todas. Coletando as 10, aparecem fogos de estrelas. <kbd>Esc</kbd> encerra a qualquer momento.</p>
         </article>
         <article class="card-box egg">
-          <p class="egg__icon" aria-hidden="true">⚡</p>
+          <p class="egg__icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></p>
           <h3>Modo hiperespaço</h3>
           <p><strong>Como ativar:</strong> com o site aberto, digite <kbd>w</kbd> <kbd>a</kbd> <kbd>r</kbd> <kbd>p</kbd> em qualquer lugar da página (fora da barra de pesquisa).</p>
           <p><strong>O que acontece:</strong> as estrelas viram riscos de luz, a tela treme de leve e a página “voa” sozinha até o fim do site. Se você já estiver no fim, ela volta voando para o início.</p>
         </article>
         <article class="card-box egg">
-          <p class="egg__icon" aria-hidden="true">🪐</p>
+          <p class="egg__icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5"/><path d="M6.6 14.8C3.6 16.6 2.2 18.4 2.8 19.4c.9 1.6 6.3-.4 12-4.5s9.3-8.6 8.4-10.2c-.6-1-2.8-.8-5.6.4"/></svg></p>
           <h3>Gravidade zero</h3>
           <p><strong>Como ativar:</strong> com o site aberto, aperte no teclado <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>A</kbd> <kbd>B</kbd> (o código Konami clássico <kbd>↑</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>B</kbd> <kbd>A</kbd> também funciona).</p>
           <p><strong>O que acontece:</strong> títulos, palavras, cards, ícones, botões e até o rodapé se soltam e ficam flutuando sem parar, quicando nas bordas e <strong>colidindo uns com os outros</strong> (os maiores empurram os menores). Dá para <strong>arrastar e arremessar</strong> cada um com o mouse. Ao rolar a página ou ir para outra seção, o que aparece também se solta. O site continua funcionando normalmente: cliques abrem projetos e links, e a busca aceita digitação. Repetir o código religa a gravidade (ou ela volta sozinha depois de 1 minuto sem interação), e tudo retorna ao lugar com um efeito elástico.</p>
         </article>
         <article class="card-box egg">
-          <p class="egg__icon" aria-hidden="true">👀</p>
+          <p class="egg__icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg></p>
           <h3>Mensagem no console</h3>
           <p><strong>Como ativar:</strong> abra o console do navegador (<kbd>F12</kbd> → aba <em>Console</em>) com o portfólio aberto.</p>
           <p><strong>O que aparece:</strong> um buraco negro desenhado em texto, um recado para recrutadores e devs curiosos com o seu e-mail (o mesmo da seção Identidade) e dicas dos outros dois segredos.</p>
@@ -1141,12 +1141,37 @@ const navIcon = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS
 function renderNav() {
   $('#side-nav').innerHTML = SECTIONS.filter((s) => s.nav !== false).map((s) => (s.group
     ? `<p class="group">${s.group}</p>`
-    : `<button type="button" data-section="${s.id}" ${s.id === currentId ? 'aria-current="page"' : ''}>${navIcon(s.id)}<span>${s.label}</span></button>`)).join('');
-  // no celular o menu é uma fileira que desliza: mantém o item ativo à vista
-  const nav = $('#side-nav'), cur = $('[aria-current="page"]', nav);
-  nav.scrollLeft = 0;
-  if (cur && matchMedia('(max-width: 860px)').matches) nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
+    : `<button type="button" data-section="${s.id}" ${s.id === currentId ? 'aria-current="page"' : ''}>${navIcon(s.id)}<span>${s.label}</span></button>`)).join('')
+    // fim do menu suspenso do celular (no computador ficam no topo e no pé da barra)
+    + `<div class="side__nav-foot">
+        <a href="../" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg><span>Ver site</span></a>
+        <a href="#" class="side__nav-out" data-logout role="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg><span>Sair</span></a>
+      </div>`;
+  // nome da seção atual no botão do menu (celular)
+  $('#menu-current').textContent = SECTIONS.find((s) => s.id === currentId)?.label || '';
 }
+
+// Menu suspenso da barra lateral: abre no botão; fecha ao escolher, com Esc ou clicando fora
+// (só aparece no celular; no computador a barra abre ao passar o mouse)
+const side = $('.side'), menuBtn = $('#menu-open'), menuPop = $('#side-nav');
+const menuOpen = () => side.classList.contains('is-menu-open');
+function setMenu(open, { focus = false } = {}) {
+  if (open === menuOpen()) return;
+  side.classList.toggle('is-menu-open', open);
+  menuBtn.setAttribute('aria-expanded', open);
+  menuBtn.setAttribute('aria-label', open ? 'Fechar menu' : 'Abrir menu');
+  if (open && focus) ($('[aria-current="page"]', menuPop) || $('button, a', menuPop))?.focus();
+  if (!open && focus) menuBtn.focus();
+}
+menuBtn.addEventListener('click', (e) => setMenu(!menuOpen(), { focus: !e.detail }));
+document.addEventListener('pointerdown', (e) => { if (menuOpen() && !e.target.closest('#side-nav, #menu-open')) setMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen()) { e.stopPropagation(); setMenu(false, { focus: true }); } }, true);
+// passou para o tamanho de computador com o menu aberto: fecha
+matchMedia('(max-width: 860px)').addEventListener('change', (e) => { if (!e.matches) setMenu(false); });
+menuPop.addEventListener('click', (e) => {
+  if (e.target.closest('[data-logout]')) { e.preventDefault(); setMenu(false); $('#logout').click(); return; }
+  if (e.target.closest('.side__nav-foot a')) setMenu(false);
+});
 
 $('#section-actions').addEventListener('click', (e) => {
   const byDate = e.target.closest('[data-date-sort]');
@@ -1171,6 +1196,7 @@ $('.side').addEventListener('click', (e) => { if (e.detail) e.target.closest('bu
 $('#side-nav').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-section]');
   if (!b || !(await leaveSettings())) return;
+  setMenu(false);
   currentId = b.dataset.section;
   sorting = false;
   history.replaceState(null, '', `#${currentId}`);

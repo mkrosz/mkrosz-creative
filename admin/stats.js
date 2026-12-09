@@ -95,10 +95,13 @@ export function renderStats(content, { sb, demo, data, toast, confirmDialog, err
       const to = isoDay(toD);
       buckets.push({ from, to, n: cur.filter((r) => r.kind === 'visita' && r.day >= from && r.day <= to).reduce((a, r) => a + r.count, 0) });
     }
-    const max = Math.max(1, ...buckets.map((b) => b.n));
+    // topo do eixo sempre par (2, 4, 6...): a linha do meio fica num número inteiro
+    // e exato (antes, com 1 visita no máximo, o eixo mostrava "1, 1, 0")
+    const peak = Math.max(1, ...buckets.map((b) => b.n));
+    const max = peak + (peak % 2);
     const W = 720, H = 180, gap = 2;
     const bw = (W - gap * (buckets.length - 1)) / buckets.length;
-    const ticks = [max, Math.round(max / 2)];
+    const ticks = [max, max / 2];
     const bars = buckets.map((b, i) => {
       const h = Math.max(b.n ? 3 : 0, (b.n / max) * (H - 8));
       const x = i * (bw + gap);

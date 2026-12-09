@@ -86,6 +86,12 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>
         </button>
       </div>
+      <!-- só no celular: abre o menu suspenso com as seções, "Ver site" e "Sair" -->
+      <button class="side__trigger" type="button" id="menu-open" aria-haspopup="true" aria-expanded="false" aria-controls="side-nav" aria-label="Abrir menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <span class="side__cur" id="menu-current"></span>
+        <svg class="side__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <nav class="side__nav" id="side-nav" aria-label="Seções do painel"></nav>
       <div class="side__foot">
         <button class="side__btn side__bell" type="button" id="notif-open" aria-label="Notificações" aria-haspopup="dialog" aria-controls="notif">
@@ -145,9 +151,11 @@
         <button class="icon-btn" type="button" data-notif-close aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </header>
       <div class="notif__body">
-        <div class="tabs" role="tablist" aria-label="Tipo de notificação">
-          <button type="button" role="tab" data-notif-tab="sistema">Sistema <span class="badge" data-count="sistema"></span></button>
-          <button type="button" role="tab" data-notif-tab="alerta">Alertas <span class="badge badge--alert" data-count="alerta"></span></button>
+        <div class="notif__tabs">
+          <div class="tabs" role="tablist" aria-label="Tipo de notificação">
+            <button type="button" role="tab" data-notif-tab="sistema">Sistema <span class="badge" data-count="sistema"></span></button>
+            <button type="button" role="tab" data-notif-tab="alerta">Alertas <span class="badge badge--alert" data-count="alerta"></span></button>
+          </div>
         </div>
         <div class="notif__list" id="notif-list" aria-live="polite"></div>
       </div>

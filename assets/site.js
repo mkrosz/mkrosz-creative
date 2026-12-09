@@ -19,7 +19,7 @@ let DATA = null;
 let blackHole = null;
 // job: id de um emprego da Trajetória ("Ver N projetos" filtra pelos projetos feitos lá)
 const state = { q: '', tags: new Set(), page: 1, job: null };
-const PER_PAGE = 6; // projetos por página
+const PER_PAGE = Infinity; // todos os projetos ficam na fileira (sem páginas)
 
 // Logo personalizada (Identidade no painel): troca o gato pelas imagens enviadas,
 // a do tema claro ou a do escuro conforme o tema (inclusive no hero). O ícone da
@@ -94,6 +94,7 @@ function render(data) {
   consoleHello(s);
 
   observeReveals();
+  if (!initRail.done) { initRail.done = true; initRail(); }
   initScrollEffects();
   openFromHash();
   movePill();
@@ -175,9 +176,14 @@ function splitChars(el, text, { start = 0, step = 30 } = {}) {
 
 function renderHero(s) {
   const inner = $('.hero__inner');
+  // Os dados frescos chegam depois do cache: se os textos são os mesmos, não
+  // recomeça a entrada (antes as letras sumiam e animavam de novo no meio)
+  const key = JSON.stringify([s.hero_eyebrow, s.hero_title, s.site_name, s.hero_subtitle, !!s.available_for_work]);
+  if (renderHero.key === key) return;
+  renderHero.key = key;
   // Entrada em cascata: selo → título → subtítulo → status
   let t = splitChars($('[data-bind="hero_eyebrow"]'), s.hero_eyebrow || '', { start: 80, step: 22 });
-  t = splitChars($('#hero-title'), s.hero_title || s.site_name || '', { start: t * 0.6, step: 32 });
+  t = splitChars($('#hero-title'), s.hero_title || s.site_name || '', { start: t * 0.6, step: 26 });
   t = splitChars($('[data-bind="hero_subtitle"]'), s.hero_subtitle || '', { start: t * 0.75, step: 7 });
   t = splitChars(slot('status'), s.available_for_work ? 'Disponível para novos projetos' : '', { start: t * 0.9, step: 12 });
   // A bolinha verde é um elemento de verdade: entra na animação de órbita junto com as letras
@@ -207,6 +213,8 @@ function renderHero(s) {
 // quando a seção aparece; depois as letras reagem à gravidade do cursor.
 function renderContact(s) {
   const cta = $('.footer__cta');
+  if (renderContact.key === (s.footer_cta || '')) return; // mesmo texto: não reanima
+  renderContact.key = s.footer_cta || '';
   let t = splitChars($('.footer__cta .eyebrow'), 'Contato', { start: 0, step: 40 });
   t = splitChars($('[data-bind="footer_cta"]'), s.footer_cta || '', { start: t * 0.6, step: 30 });
   cta.classList.remove('is-settled');
@@ -394,7 +402,62 @@ function coverOf(p) {
   return p.cover_url || p.media?.find((m) => mediaKind(m) === 'image')?.url || p.media?.find((m) => m.poster)?.poster || '';
 }
 
-let portal = null; // buraco negro do destaque (portal.js)
+// Cada letra do título da abertura: que pedaço da imagem mostra (--x, --lw)
+// e quanto anda até o buraco negro, que fica no fim da linha (--dx)
+function layoutFeatureWord() {
+  const word = $('[data-slot="feature-name"]');
+  if (!word || !word.offsetWidth) return;
+  const lw = word.offsetWidth;
+  word.style.setProperty('--lw', String(lw));
+  $$('.feature__l', word).forEach((l) => {
+    const x = l.offsetLeft;
+    l.style.setProperty('--x', String(x));
+    l.style.setProperty('--dx', String(Math.round(lw - (x + l.offsetWidth / 2))));
+  });
+}
+
+// Estrelas atrás do buraco negro do destaque: piscam e giram devagar em volta
+// do centro (mais rápido conforme a rolagem avança). Leve: canvas 2D, só roda
+// com a seção na tela.
+function initFeatureSpace(canvas) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const section = canvas.closest('.feature');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w = 0, h = 0, stars = [], raf = 0, on = false;
+  const size = () => {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    w = canvas.clientWidth; h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const R = Math.hypot(w, h) / 2;
+    stars = Array.from({ length: Math.round((w * h) / 2400) }, () => ({
+      r: Math.sqrt(Math.random()) * R, a: Math.random() * Math.PI * 2,
+      s: Math.random() < 0.1 ? 1.8 : 0.6 + Math.random() * 0.9,
+      tw: Math.random() * Math.PI * 2, sp: 0.6 + Math.random() * 1.4, b: 0.4 + Math.random() * 0.6,
+    }));
+  };
+  const draw = (t) => {
+    ctx.clearRect(0, 0, w, h);
+    const p = parseFloat(section.style.getPropertyValue('--p')) || 0;
+    const turn = t * 0.00002 + p * 0.9;
+    for (const st of stars) {
+      // perto do centro gira mais rápido (como em volta do buraco do hero)
+      const a = st.a + turn * (1.4 - Math.min(1, st.r / 900));
+      const x = w / 2 + Math.cos(a) * st.r, y = h / 2 + Math.sin(a) * st.r * 0.82;
+      if (x < -2 || y < -2 || x > w + 2 || y > h + 2) continue;
+      const alpha = st.b * (0.6 + 0.4 * Math.sin(t * 0.002 * st.sp + st.tw));
+      ctx.fillStyle = `rgba(200,225,255,${alpha.toFixed(2)})`;
+      ctx.fillRect(x, y, st.s, st.s);
+    }
+  };
+  const loop = (t) => { draw(t); raf = on && !still ? requestAnimationFrame(loop) : 0; };
+  new ResizeObserver(() => { size(); draw(performance.now()); }).observe(canvas);
+  new IntersectionObserver(([e]) => {
+    on = e.isIntersecting;
+    if (on && !raf) raf = requestAnimationFrame(loop);
+  }).observe(section);
+}
 
 function renderFeature(data, s) {
   const section = $('#destaque');
@@ -403,25 +466,30 @@ function renderFeature(data, s) {
   $('#nav-links a[href="#destaque"]').hidden = !p;
   if (!p) return;
 
-  // Imagem que aparece por um portal (o recorte e o anel são CSS + rolagem)
+  // Imagem que se abre com a rolagem (a moldura é CSS: .feature__media)
   const media = slot('feature-media');
   // imagem real por cima da arte de espera (que aparece enquanto ela carrega)
   const cssUrl = (u) => `url("${u.replace(/"/g, '%22')}")`;
   const ph = placeholder(p.title, { color: p.accent_color, seed: p.id });
   media.style.setProperty('--img', coverOf(p) ? `${cssUrl(safeUrl(coverOf(p)))}, ${cssUrl(ph)}` : cssUrl(ph));
   media.setAttribute('aria-label', `Imagem do projeto ${p.title}`);
-  // O portal é montado uma vez só: um novo render (cache → rede) só troca a imagem.
-  // O buraco negro em volta (canvas) é baixado só quando a seção existe; com
-  // movimento reduzido o portal já nasce aberto e o canvas não teria o que desenhar.
-  if (!$('.portal', media)) {
-    media.innerHTML = '<div class="feature__neb" aria-hidden="true"></div><div class="portal"><div class="portal__img"></div></div><canvas class="portal__space" aria-hidden="true"></canvas>';
-    if (!reduced) {
-      import('./portal.js').then(({ createPortal }) => {
-        const k = () => Math.min(1, Math.max(0, ((parseFloat(section.style.getPropertyValue('--p')) || 0) - 0.26) / 0.3));
-        portal = createPortal($('.portal__space', media), k);
-      });
-    }
+  // a imagem fica numa camada própria (assenta de um leve zoom, ver .feature__img)
+  if (!$('.feature__img', media)) media.innerHTML = '<div class="feature__img" aria-hidden="true"></div>';
+  // brilho embaixo da tela na cor do projeto (o mesmo dos cards no hover)
+  section.style.setProperty('--feature-accent', p.accent_color || 'var(--accent)');
+  // abertura: o buraco negro escreve o título, que é uma máscara da imagem
+  const chars = [...p.title];
+  slot('feature-name').innerHTML = chars.map((c, i) => `<span class="feature__l" style="--i:${i}">${esc(c)}</span>`).join('');
+  slot('feature-name').style.setProperty('--n', String(chars.length));
+  section.style.setProperty('--len', String(Math.max(6, chars.length)));
+  layoutFeatureWord();
+  if (!layoutFeatureWord.on) {
+    layoutFeatureWord.on = true;
+    addEventListener('resize', layoutFeatureWord, { passive: true });
+    document.fonts?.ready.then(layoutFeatureWord);
+    initFeatureSpace($('.feature__space'));
   }
+  section.style.setProperty('--img', media.style.getPropertyValue('--img'));
   media.onclick = () => openProject(p);
 
   // Título e texto vêm do próprio projeto (escolhido com a estrela no painel)
@@ -536,6 +604,7 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     DATA.projects.forEach((p) => {
       $(`.card[data-id="${CSS.escape(p.id)}"]`).hidden = !onPage.has(p);
     });
+    if (animate) rail.toStart(); // filtrou ou pesquisou: a fileira volta para o primeiro card
     $$('[data-tag]', slot('filters')).forEach((b) => b.setAttribute('aria-pressed', state.tags.has(b.dataset.tag)));
     renderActiveTags();
     renderPager(pages);
@@ -1469,6 +1538,135 @@ function observeReveals() {
 
 // Motor de scroll: só calcula elementos visíveis e escreve --p (0..1).
 let scrollReady = false;
+// ---------------------------------------------------------------------
+//  Fileira de projetos: a rolagem vertical vira movimento para o lado
+// ---------------------------------------------------------------------
+const rail = { toStart() {} };
+function initRail() {
+  const box = $('#rail');
+  const sticky = $('.rail__sticky', box), view = $('.rail__view', box), track = slot('grid');
+  const foot = $('.rail__foot', box), bar = $('.rail__bar', box);
+  const [prev, next] = $$('[data-rail]', box);
+  // computador com animação: presa na tela; senão a fileira rola com o dedo/trackpad
+  const pinned = matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)');
+  let shift = 0, top0 = 0, ticking = false;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  const paint = () => {
+    ticking = false;
+    let p, w;
+    if (pinned.matches) {
+      p = shift ? clamp((top0 - box.getBoundingClientRect().top) / shift, 0, 1) : 0;
+      track.style.setProperty('--x', (p * shift).toFixed(1));
+      w = view.clientWidth / (view.clientWidth + shift);
+    } else {
+      const max = view.scrollWidth - view.clientWidth;
+      p = max > 0 ? view.scrollLeft / max : 0;
+      w = view.clientWidth / view.scrollWidth;
+    }
+    foot.hidden = !(w < 0.995);
+    bar.style.setProperty('--w', w.toFixed(4));
+    bar.style.setProperty('--pos', ((p * (1 - w)) / w).toFixed(4));
+    prev.disabled = p < 0.005;
+    next.disabled = p > 0.995;
+  };
+
+  // Onde a fileira está agora (px para o lado) e quanto falta até o fim
+  const pos = () => (pinned.matches ? parseFloat(track.style.getPropertyValue('--x')) || 0 : view.scrollLeft);
+  const end = () => (pinned.matches ? shift : view.scrollWidth - view.clientWidth);
+  // Leva a fileira até x (px). No computador isso é rolar a página (a fileira
+  // acompanha); no celular é rolar a própria fileira.
+  const goTo = (x, smooth = !reduced) => {
+    x = clamp(x, 0, end());
+    const behavior = smooth ? 'smooth' : 'instant';
+    if (pinned.matches) scrollTo({ top: scrollY + box.getBoundingClientRect().top - top0 + x, behavior });
+    else view.scrollTo({ left: x, behavior });
+  };
+  // Anda um card por vez (para o lado de dir), parando sempre no começo de um card
+  const step = (dir) => {
+    const card = $('.card:not([hidden])', track);
+    if (!card) return;
+    const size = card.offsetWidth + (parseFloat(getComputedStyle(track).columnGap) || 0);
+    const now = pos();
+    const at = dir > 0 ? Math.floor(now / size + 0.02) : Math.ceil(now / size - 0.02);
+    goTo((at + dir) * size);
+  };
+  // pronta para usar: setas, teclado e trackpad
+  const onScreen = () => {
+    const r = view.getBoundingClientRect();
+    return r.bottom > 0 && r.top < innerHeight && !foot.hidden;
+  };
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-rail]'); if (b) step(+b.dataset.rail); });
+  // ← → passam os cards quando a fileira está na tela (fora de campos de texto e janelas)
+  addEventListener('keydown', (e) => {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable], .filter__panel') || $$('.modal').some((m) => !m.hidden)) return;
+    if (!onScreen()) return;
+    e.preventDefault();
+    step(e.key === 'ArrowRight' ? 1 : -1);
+  });
+  // trackpad: deslizar para o lado em cima da fileira também anda com ela
+  view.addEventListener('wheel', (e) => {
+    if (!pinned.matches || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const x = pos();
+    if ((e.deltaX < 0 && x <= 0) || (e.deltaX > 0 && x >= shift)) return;
+    e.preventDefault();
+    scrollBy({ top: e.deltaX, behavior: 'instant' });
+  }, { passive: false });
+  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(paint); } };
+
+  // mede quanto a fileira passa da tela e reserva essa altura de rolagem
+  const measure = () => {
+    if (pinned.matches) {
+      // tudo (busca, card com título e data, barra) cabe entre o topo e a
+      // navegação de baixo: em telas mais baixas o card fica menos largo
+      const frame = $('.card:not([hidden]) .card__frame', track);
+      if (frame) {
+        const other = sticky.offsetHeight - frame.offsetHeight;
+        const fit = Math.floor((innerHeight - 72 - 104 - other) * 4 / 3);
+        const cur = parseFloat(box.style.getPropertyValue('--card-max')) || Infinity;
+        if (Math.abs(fit - cur) > 2) box.style.setProperty('--card-max', `${Math.max(260, fit)}px`);
+      }
+      shift = Math.max(0, Math.round(track.offsetWidth - view.clientWidth));
+      const h = sticky.offsetHeight;
+      top0 = Math.round(Math.max(72, (innerHeight - 32 - h) / 2));
+      box.style.setProperty('--rail-top', `${top0}px`);
+      box.style.height = `${h + shift}px`;
+    } else {
+      shift = 0;
+      box.style.height = '';
+      box.style.removeProperty('--card-max');
+      track.style.removeProperty('--x');
+    }
+    paint();
+  };
+
+  rail.toStart = () => {
+    if (!pinned.matches) { view.scrollTo({ left: 0, behavior: reduced ? 'instant' : 'smooth' }); return; }
+    const r = box.getBoundingClientRect();
+    if (r.top < top0 - 1 && r.bottom > 0) goTo(0, false);
+  };
+
+  // Tab até um card fora da tela: rola a página até ele aparecer na fileira
+  track.addEventListener('focusin', (e) => {
+    const card = e.target.closest('.card');
+    if (!card || !pinned.matches || !shift) return;
+    const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    const x = parseFloat(track.style.getPropertyValue('--x')) || 0;
+    const left = card.offsetLeft - pad, right = left + card.offsetWidth - (view.clientWidth - 2 * pad);
+    if (left >= x && right <= x) return;
+    goTo(left < x ? left : right);
+  });
+
+  new ResizeObserver(measure).observe(track);
+  new ResizeObserver(measure).observe(sticky);
+  addEventListener('resize', measure, { passive: true });
+  addEventListener('scroll', onScroll, { passive: true });
+  view.addEventListener('scroll', onScroll, { passive: true });
+  pinned.addEventListener('change', measure);
+  measure();
+}
+
 function initScrollEffects() {
   if (reduced || scrollReady) return;
   scrollReady = true;
@@ -1490,10 +1688,31 @@ function initScrollEffects() {
     const rects = [...visible].map((el) => [el, el.getBoundingClientRect()]);
     rects.forEach(([el, r]) => {
       const p = progress[el.dataset.scroll](r, vh);
-      el.style.setProperty('--p', p.toFixed(4));
+      if (el.dataset.scroll === 'feature') smoothTo(el, p);
+      else el.style.setProperty('--p', p.toFixed(4));
       if (el.dataset.scroll === 'hero') blackHole?.setProgress(p); // rolar = buraco engole mais rápido
-      if (el.dataset.scroll === 'feature') portal?.update();      // o portal cresce com a rolagem
+      if (el.dataset.scroll === 'feature') {
+        // textos entram quando o destaque abriu; saem assim que volta para a animação
+        if (p > 0.83) el.classList.add('is-revealed');
+        else if (p < 0.78) el.classList.remove('is-revealed');
+      }
     });
+  };
+  // O destaque segue a rolagem com um leve atraso: a roda do mouse anda aos
+  // saltos e a animação ficaria picotada; assim ela desliza como um vídeo.
+  const smooth = new WeakMap();
+  const smoothTo = (el, target) => {
+    const st = smooth.get(el) || { cur: target, raf: 0 };
+    smooth.set(el, st);
+    st.target = target;
+    if (st.raf) return;
+    const step = () => {
+      st.cur += (st.target - st.cur) * 0.16;
+      if (Math.abs(st.target - st.cur) < 0.0005) st.cur = st.target;
+      el.style.setProperty('--p', st.cur.toFixed(4));
+      st.raf = st.cur === st.target ? 0 : requestAnimationFrame(step);
+    };
+    st.raf = requestAnimationFrame(step);
   };
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
   // Ao entrar OU sair da tela, recalcula: saltos (âncoras da dock, voltar no navegador)
@@ -1501,6 +1720,12 @@ function initScrollEffects() {
   const set = (el) => {
     const p = progress[el.dataset.scroll](el.getBoundingClientRect(), innerHeight);
     el.style.setProperty('--p', p.toFixed(4));
+    // saltos (âncora da dock) para depois do destaque: deixa os textos já à mostra
+    if (el.dataset.scroll === 'feature') {
+      el.classList.toggle('is-revealed', p > 0.83);
+      const st = smooth.get(el);
+      if (st) { cancelAnimationFrame(st.raf); st.raf = 0; st.cur = st.target = p; } // salto: sem deslizar
+    }
   };
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => {

@@ -157,8 +157,11 @@ async function readLink(raw: string) {
 // ---------------------------------------------------------------------
 //  Descrição com IA
 // ---------------------------------------------------------------------
-// Quanto tempo esperar a IA antes de desistir (as funções do Supabase vão até 150 s)
+// Quanto tempo esperar a IA antes de desistir (as funções do Supabase vão até 150 s).
+// Textos curtos (2 frases, certificado): 120 s. Posts de divulgação são maiores e a IA
+// pensa mais neles: 140 s, o máximo que cabe com folga no limite de 150 s.
 const AI_TIMEOUT = 120_000;
+const POST_TIMEOUT = 140_000;
 
 // ---------------------------------------------------------------------
 //  PADRÕES DE TEXTO: cada tipo tem tamanho e estrutura fixos, para os textos
@@ -279,47 +282,73 @@ async function readCertificate(input: Record<string, unknown>) {
 // ---------------------------------------------------------------------
 //  Textos para divulgar o projeto (LinkedIn e Instagram)
 // ---------------------------------------------------------------------
+// Um pedido para cada rede, os dois ao mesmo tempo: cada resposta é menor (sai mais
+// rápido) e, se uma rede falhar, a outra ainda chega. Texto puro, sem JSON para quebrar.
 async function writePost(input: Record<string, unknown>) {
   const tags = (Array.isArray(input.tags) ? input.tags : []).map((t) => clipText(t, 40)).slice(0, 12);
-  const system = [
-    'Você escreve posts para um designer UX/UI e gráfico brasileiro divulgar um projeto do portfólio. Português do Brasil, 1ª pessoa, tom profissional e próximo. Não invente números, clientes ou resultados.',
-    'Responda só com JSON: {"linkedin": "...", "instagram": "..."}',
-    'LINKEDIN (700 a 1200 caracteres): 1ª linha curta que prende a atenção; depois 2 ou 3 parágrafos curtos (contexto ou problema → o que eu fiz e como → resultado ou aprendizado); depois a linha "Veja o projeto completo: URL" com a URL recebida; por fim 3 a 5 hashtags. Sem emojis. Parágrafos separados por linha em branco.',
-    'INSTAGRAM (350 a 800 caracteres): 1ª linha curta que prende a atenção; um resumo do projeto em 2 a 4 frases; a frase "Projeto completo no link da bio."; por fim 6 a 10 hashtags. No máximo 2 emojis. Não coloque a URL (no Instagram o link não abre).',
-  ].join('\n');
+  const base = 'Você escreve posts para um designer UX/UI e gráfico brasileiro divulgar um projeto do portfólio. Português do Brasil, 1ª pessoa, tom profissional e próximo. Não invente números, clientes ou resultados. Responda só com o texto do post, sem título nem comentários.';
+  const rules = {
+    linkedin: 'Post para o LINKEDIN (700 a 1200 caracteres): 1ª linha curta que prende a atenção; depois 2 ou 3 parágrafos curtos (contexto ou problema → o que eu fiz e como → resultado ou aprendizado); depois a linha "Veja o projeto completo: URL" com a URL recebida; por fim 3 a 5 hashtags. Sem emojis. Parágrafos separados por linha em branco.',
+    instagram: 'Legenda para o INSTAGRAM (350 a 800 caracteres): 1ª linha curta que prende a atenção; um resumo do projeto em 2 a 4 frases; a frase "Projeto completo no link da bio."; por fim 6 a 10 hashtags. No máximo 2 emojis. Não coloque a URL (no Instagram o link não abre).',
+  };
   const user = [
     `Projeto: ${clipText(input.title, 200)}`,
     input.description ? `Descrição: ${clipText(input.description, 800)}` : '',
     tags.length ? `Tags: ${tags.join(', ')}` : '',
     `URL: ${clipText(input.url, 300)}`,
-    input.readme ? `README (contexto): ${clipText(input.readme, 6000)}` : '',
+    // README mais curto: o começo já explica o projeto, e menos texto = resposta mais rápida
+    input.readme ? `README (contexto): ${clipText(input.readme, 4000)}` : '',
   ].filter(Boolean).join('\n');
-  const out = parseJson(await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens: 2048, temperature: 0.7 })) as Record<string, unknown>;
-  const keep = (v: unknown, n: number) => String(v || '').replace(/\r/g, '').trim().slice(0, n);
-  const linkedin = keep(out.linkedin, 3000);
-  const instagram = keep(out.instagram, 2200);
-  if (!linkedin && !instagram) throw new Friendly('A IA não devolveu os textos. Tente de novo.');
+  const keep = (v: unknown, n: number) => String(v || '').replace(/\r/g, '').replace(/^["“\s]+|["”\s]+$/g, '').trim().slice(0, n);
+  const one = (net: 'linkedin' | 'instagram', maxTokens: number) =>
+    chat([{ role: 'system', content: `${base}\n${rules[net]}` }, { role: 'user', content: user }],
+      { maxTokens, temperature: 0.7, timeout: POST_TIMEOUT, effort: 'medium' });
+  // `only`: refazer o texto de uma rede só (botão "Gerar texto de novo")
+  const want = (net: string) => !input.only || input.only === net;
+  const skip = Promise.resolve('');
+  const [li, ig] = await Promise.allSettled([
+    want('linkedin') ? one('linkedin', 1600) : skip,
+    want('instagram') ? one('instagram', 1100) : skip,
+  ]);
+  const linkedin = li.status === 'fulfilled' ? keep(li.value, 3000) : '';
+  const instagram = ig.status === 'fulfilled' ? keep(ig.value, 2200) : '';
+  if (!linkedin && !instagram) {
+    const err = [li, ig].find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+    throw err?.reason instanceof Friendly ? err.reason : new Friendly('A IA não devolveu os textos. Tente de novo.');
+  }
   return { linkedin, instagram };
 }
 
 // Conversa com a IA (formato de chat da OpenAI) e devolve o texto da resposta
-async function chat(messages: unknown[], { maxTokens = 1024, temperature = 0.6 } = {}) {
+async function chat(messages: unknown[], { maxTokens = 1024, temperature = 0.6, timeout = AI_TIMEOUT, effort = 'low' } = {}) {
   if (!AI_KEY) throw new Friendly('Falta a chave da IA (segredo AI_KEY no Supabase). Veja o README, em "Atualização automática (GitHub Actions)".');
   const body: Record<string, unknown> = { model: AI_MODEL, messages, temperature, max_tokens: maxTokens };
-  // Gemini Flash: pensa pouco (mais rápido e gasta menos da cota grátis)
-  if (AI_URL.includes('generativelanguage.googleapis.com')) body.reasoning_effort = 'low';
+  // Gemini Flash: pensa pouco nos textos curtos (mais rápido e gasta menos da cota
+  // grátis); nos posts pensa um pouco mais
+  if (AI_URL.includes('generativelanguage.googleapis.com')) body.reasoning_effort = effort;
 
-  let res: Response;
-  try {
-    res = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${AI_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(AI_TIMEOUT),
-    });
-  } catch (err) {
-    if ((err as Error)?.name === 'TimeoutError') throw new Friendly(`A IA não respondeu em ${AI_TIMEOUT / 1000} segundos. Tente de novo.`);
-    throw new Friendly('Não deu para falar com a IA (falha de conexão). Tente de novo.');
+  const deadline = Date.now() + timeout;
+  let res!: Response;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(AI_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${AI_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(Math.max(1000, deadline - Date.now())),
+      });
+    } catch (err) {
+      if ((err as Error)?.name === 'TimeoutError') throw new Friendly(`A IA não respondeu em ${timeout / 1000} segundos. Tente de novo.`);
+      throw new Friendly('Não deu para falar com a IA (falha de conexão). Tente de novo.');
+    }
+    // 500/502/503: a IA está sobrecarregada por um instante. Tenta mais uma vez,
+    // depois de 2 s, se ainda sobrar pelo menos metade do tempo.
+    if (attempt === 0 && [500, 502, 503].includes(res.status) && deadline - Date.now() > timeout / 2) {
+      await res.body?.cancel();
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
+    break;
   }
   if (res.status === 429) throw new Friendly('A cota grátis da IA acabou por agora. Tente de novo daqui a pouco.');
   if (res.status === 401 || res.status === 403) throw new Friendly('A chave da IA foi recusada. Confira o segredo AI_KEY no Supabase.');
