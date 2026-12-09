@@ -103,7 +103,7 @@ async function main() {
     }
   }
 
-  const summary = `${converted} imagem${converted === 1 ? '' : 'ns'}, ${(saved / 1048576).toFixed(1).replace('.', ',')} MB a menos`;
+  const summary = `${converted} ${converted === 1 ? 'imagem' : 'imagens'}, ${(saved / 1048576).toFixed(1).replace('.', ',')} MB a menos`;
   console.log(`\n${APPLY ? 'Feito' : 'Simulação (nada mudou)'}: ${summary}.`);
   if (APPLY && converted) {
     await notify({ level: 'sistema', title: 'Imagens antigas convertidas para WebP', body: `${summary}. Os originais continuam no storage.`, link: process.env.GITHUB_RUN_URL || '', source: 'imagens' });
