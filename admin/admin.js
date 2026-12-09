@@ -9,6 +9,7 @@ import { applyColors, toggleTheme, setFaviconLogos } from '../shared/theme.js';
 import { PLATFORMS, platformIcon, guessPlatform } from '../shared/platforms.js';
 import { injectLogo } from '../shared/logo.js';
 import { useBrandLogos, logoImgs } from '../shared/brand.js';
+import { setupNotifications } from './notifications.js';
 
 injectLogo(); // o gato do mkrosz (menu lateral e login)
 // Login: a logo de Identidade (clara/escura conforme o tema) no lugar do gato
@@ -27,6 +28,8 @@ const DEMO_MODE = !isConfigured;
 // (o site público não o vê). Se o arquivo não existir, não há login de teste.
 const DEMO_LOGIN = DEMO_MODE ? await import('./demo-login.js').then((m) => m.DEMO_LOGIN).catch(() => null) : null;
 let DATA = { settings: {}, socials: [], tags: [], projects: [], education: [] };
+// Sino de notificações (admin/notifications.js): notes.notify('sistema' | 'alerta', título, texto, link)
+const notes = setupNotifications({ client: () => sb, demo: DEMO_MODE });
 
 // ---------------------------------------------------------------------
 //  Camada de dados: Supabase de verdade ou memória (modo demonstração)
@@ -118,11 +121,12 @@ const db = {
   // accept: os tipos aceitos pelo campo (ex.: 'image/*,application/pdf')
   // tag: começo do nome do arquivo no storage (ex.: "gh-<sha>" na importação do GitHub)
   // Fotos JPG/PNG viram WebP (até 2560 px) antes de subir: o site fica mais leve.
-  async upload(file, folder, accept = 'image/*,video/*,application/pdf', { tag = '' } = {}) {
+  // keep: envia como está (ex.: imagem de compartilhamento, que precisa ser JPEG)
+  async upload(file, folder, accept = 'image/*,video/*,application/pdf', { tag = '', keep = false } = {}) {
     checkFile(file, accept);
     uploads.start();
     try {
-      if (file.type.startsWith('image/')) file = await (await import('./media-tools.js')).optimizeImage(file);
+      if (file.type.startsWith('image/') && !keep) file = await (await import('./media-tools.js')).optimizeImage(file);
       if (DEMO_MODE) return URL.createObjectURL(file);
       const ext = (file.name.split('.').pop() || 'bin').toLowerCase();
       const path = `${folder}/${tag ? `${tag}-` : ''}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
@@ -1389,6 +1393,7 @@ async function removeRow(table, row, kind) {
       });
     }
     toast(`${kind[0].toUpperCase()}${kind.slice(1)} excluído`);
+    if (table === 'projects') notes.notify('sistema', `Projeto excluído: ${row.title}`, 'Ele saiu do site e os arquivos que só ele usava foram apagados.');
     renderSection();
   } catch (err) {
     toast(errorMessage(err), 'error');
@@ -1555,6 +1560,16 @@ const isScheduled = (p) => p.published !== false && !!p.publish_at && Date.parse
 // data com hora (o formatDate do site mostra só o dia)
 const dateTime = (v, month = 'long') => new Date(v).toLocaleString('pt-BR', { day: 'numeric', month, ...(month === 'long' ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' });
 const whenText = (iso) => dateTime(iso);
+// Projetos agendados que entraram no ar desde a última visita viram notificação
+function checkScheduledLive() {
+  const KEY = 'pf-live-check';
+  const now = Date.now();
+  const last = Number(localStorage.getItem(KEY)) || now;
+  DATA.projects
+    .filter((p) => p.published !== false && p.publish_at && Date.parse(p.publish_at) > last && Date.parse(p.publish_at) <= now)
+    .forEach((p) => notes.notify('sistema', `Projeto agendado entrou no ar: ${p.title}`, `Publicado sozinho em ${whenText(p.publish_at)}.`));
+  try { localStorage.setItem(KEY, String(now)); } catch { /* sem armazenamento */ }
+}
 const SCHEDULED_BADGE = (p) => `<span class="badge badge--draft" title="Aparece no site em ${esc(whenText(p.publish_at))}">Agendado</span>`;
 // datetime-local (horário daqui, sem fuso) <-> ISO do banco
 const toLocalInput = (iso) => {
@@ -1678,10 +1693,13 @@ const PROJECT_INFO_FIELDS = [
 ];
 const PROJECT_LOOK_FIELDS = [
   f('cover_url', 'Capa', 'image', { full: true, folder: 'projetos', ratio: 4 / 3, help: 'Aparece no card. Sem capa, usa a primeira imagem da galeria.' }),
-  f('accent_color', 'Cor do projeto', 'color', { help: 'Cor do brilho do card.' }),
+  f('cover_alt', 'Texto alternativo da capa', 'text', { full: true, placeholder: 'A IA escreve sozinha quando houver capa', help: 'Descreve a capa para quem usa leitor de tela e para o Google. A IA escreve; você pode ajustar.' }),
+  f('accent_color', 'Cor do projeto', 'color', { help: 'Cor do brilho do card. Enquanto você não escolher uma, ela vem sozinha da capa.' }),
   f('slug', 'Slug', 'text', { help: 'Link direto: #projeto/slug. Vazio = gerado pelo nome.' }),
 ];
 const PROJECT_FIELDS = [...PROJECT_INFO_FIELDS, ...PROJECT_LOOK_FIELDS];
+// mídia que tem imagem para descrever (texto alternativo): foto, ou vídeo com capa
+const imgSrcOfMedia = (m) => (!m?.url || m.type === 'embed' || youtubeId(m.url) ? '' : m.type === 'video' ? (m.poster || '') : m.url);
 
 // Mudar a posição arrastando: mídias e links do projeto e as listas do painel
 // (no modo "Editar posições"). Segura pela alça [data-drag] (ou, com o mouse,
@@ -1894,6 +1912,11 @@ function editProject(p, opts = {}) {
           </div>
         </div>
         <p class="muted pane-hint" id="media-hint">Segure e arraste uma mídia para mudar a posição. A primeira aparece primeiro no site.</p>
+        <div class="ai-row" id="img-ai-row" hidden>
+          <svg class="i ai-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
+          <span class="muted small" id="img-ai-status" aria-live="polite"></span>
+          <button class="btn btn--ghost btn--sm" type="button" id="img-ai-retry" data-no-dirty hidden>Tentar de novo</button>
+        </div>
         <div class="repeater repeater--grid" id="rep-media"></div>
       </section>
       <section class="pane" data-pane="links" role="tabpanel" hidden>
@@ -1914,9 +1937,23 @@ function editProject(p, opts = {}) {
         t.id = created.id; // se o projeto falhar ao salvar, a nova tentativa reaproveita a tag
         tag_ids.push(created.id);
       }
+      // Imagem de compartilhamento (WhatsApp, LinkedIn…): refeita quando muda o
+      // nome, a capa ou a cor. Se falhar, o projeto salva assim mesmo (usa a capa).
+      let og_image_url = p.og_image_url || '';
+      const ogCover = (fields.cover_url || media.map(imgSrcOfMedia).find(Boolean) || '').split('#')[0];
+      if (!og_image_url || fields.title !== p.title || (fields.cover_url || '') !== (p.cover_url || '') || (fields.accent_color || '') !== (p.accent_color || '')) {
+        try {
+          const { shareCard } = await import('./media-tools.js');
+          const card = await shareCard({ title: fields.title, site: DATA.settings.site_name, cover: ogCover, color: fields.accent_color });
+          og_image_url = await db.upload(card, 'compartilhar', 'image/*', { keep: true });
+        } catch (err) {
+          console.warn('Imagem de compartilhamento não gerada:', err);
+        }
+      }
       const payload = {
         ...(isNew ? {} : { id: p.id }),
         ...fields,
+        og_image_url,
         publish_at: fromLocalInput(fields.publish_at),
         slug: fields.slug || '',
         published,
@@ -1928,6 +1965,12 @@ function editProject(p, opts = {}) {
       await db.saveProject(payload);
       clearDraft(draftKey);
       const later = published && payload.publish_at && Date.parse(payload.publish_at) > Date.now();
+      const wasState = isNew ? null : projectState(p);
+      const name = payload.title || 'Sem título';
+      if (isNew) notes.notify('sistema', `Projeto criado: ${name}`, offline ? 'Está offline.' : !published ? 'Salvo como rascunho: ainda não aparece no site.' : later ? `Agendado: aparece no site em ${whenText(payload.publish_at)}.` : 'Já está no site.');
+      else if (later && (wasState !== 'published' || p.publish_at !== payload.publish_at)) notes.notify('sistema', `Projeto agendado: ${name}`, `Aparece no site em ${whenText(payload.publish_at)}.`);
+      else if (published && !later && wasState !== 'published') notes.notify('sistema', `Projeto publicado: ${name}`, 'Já está no site.');
+      else if (offline && wasState !== 'offline') notes.notify('sistema', `Projeto tirado do ar: ${name}`, 'Está offline e não aparece no site.');
       toast(offline ? 'Projeto tirado do ar — está offline'
         : !published ? 'Rascunho salvo — não aparece no site'
           : later ? `Agendado: aparece no site em ${whenText(payload.publish_at)}`
@@ -1954,6 +1997,7 @@ function editProject(p, opts = {}) {
         <div class="rep-item__thumb">${previewHtml(m.url, m.type === 'video' ? 'video' : undefined, m.poster)}
           <span class="rep-item__kind">${m.type === 'embed' || youtubeId(m.url) ? 'YouTube' : m.type === 'video' ? 'Vídeo' : 'Imagem'}</span></div>
         <input class="input" type="text" data-k="caption" value="${esc(m.caption || '')}" placeholder="Legenda (opcional)" aria-label="Legenda">
+        ${imgSrcOfMedia(m) ? `<input class="input input--alt" type="text" data-k="alt" value="${esc(m.alt || '')}" placeholder="Texto alternativo (a IA escreve)" aria-label="Texto alternativo">` : ''}
         ${tools(i, media.length, canReedit(m.url, m.type) ? `<button class="btn btn--icon btn--sm btn--ghost" type="button" data-reedit="${i}" aria-label="Editar imagem" title="Editar imagem">${ICON.edit}</button>` : '')}
       </div>`).join('') : '<p class="muted">Nenhuma mídia ainda.</p>';
   };
@@ -2237,6 +2281,7 @@ function editProject(p, opts = {}) {
   // assim que o projeto tem nome e a descrição está vazia (ou veio da importação
   // ou de um link), a IA escreve sozinha. Se o usuário digitar na descrição,
   // ela não mexe mais. Se a IA falhar, avisa claramente que parou.
+  let queueTags = () => {}; // definida mais abaixo (tags sugeridas pela IA)
   const aiAgain = $('#ai-again');
   const aiUndo = $('#ai-undo');
   const aiStatus = $('#ai-status');
@@ -2302,10 +2347,12 @@ function editProject(p, opts = {}) {
       descAuto = true;
       aiUndo.hidden = false;
       aiSay('Descrição escrita pela IA. Ajuste se quiser.');
+      queueTags(800);
     } catch (err) {
       const why = errorMessage(err).replace(/\.$/, '');
       aiSay(`A IA parou: ${why}. A descrição não foi alterada.`, 'error');
       toast(`A IA parou e não escreveu a descrição: ${why}.`, 'error');
+      notes.notify('sistema', 'A IA parou: descrição não escrita', `${form.elements.title.value || 'Projeto sem nome'}: ${why}.`);
     } finally {
       aiBusy = false;
       aiAgain.hidden = false;
@@ -2327,11 +2374,23 @@ function editProject(p, opts = {}) {
   queueAI(600);
 
   // Sugestões de tags (tópicos e linguagens do GitHub): um clique cria e adiciona
+  // e sugestões da IA (tags que já existem e até 3 novas)
   const sugBox = $('#tag-gh-suggest');
+  const aiTags = [];
+  const aiNew = [];
+  let aiTagNote = '';
   const drawSuggestGh = () => {
-    const left = ghSuggest.filter((n) => !chosen.some((t) => normalizeText(t.name) === normalizeText(n)));
-    sugBox.hidden = !left.length;
-    sugBox.innerHTML = left.length ? `<span class="muted">Sugeridas pelo GitHub:</span>${left.map((n) => `<button type="button" data-suggest="${esc(n)}">+ ${esc(n)}</button>`).join('')}` : '';
+    const free = (n) => !chosen.some((t) => normalizeText(t.name) === normalizeText(n));
+    const gh = ghSuggest.filter(free);
+    const ai = [...new Set([...aiTags, ...aiNew])].filter((n) => free(n) && !gh.some((g) => normalizeText(g) === normalizeText(n)));
+    const isNewTag = (n) => !DATA.tags.some((t) => normalizeText(t.name) === normalizeText(n));
+    const chips = (list) => list.map((n) => `<button type="button" data-suggest="${esc(n)}">+ ${esc(n)}${isNewTag(n) ? ' <small>(nova)</small>' : ''}</button>`).join('');
+    sugBox.hidden = !gh.length && !ai.length && !aiTagNote;
+    sugBox.innerHTML = [
+      gh.length ? `<span class="muted">Sugeridas pelo GitHub:</span>${chips(gh)}` : '',
+      ai.length ? `<span class="muted">Sugeridas pela IA:</span>${chips(ai)}` : '',
+      aiTagNote ? `<span class="muted tag-suggest__note">${esc(aiTagNote)}</span>` : '',
+    ].join('');
   };
   sugBox.addEventListener('click', (e) => {
     const b = e.target.closest('[data-suggest]');
@@ -2342,6 +2401,171 @@ function editProject(p, opts = {}) {
   });
   $('#tag-chips').addEventListener('click', () => setTimeout(drawSuggestGh));
   drawSuggestGh();
+
+  // ---------------------------------------------------------------------
+  //  Automático: cor pela capa, IA nas imagens (texto alternativo e legenda)
+  //  e tags sugeridas pela IA
+  // ---------------------------------------------------------------------
+  const pf = $('#drawer-form');
+  const coverIn = pf.elements.cover_url;
+  const coverAltIn = pf.elements.cover_alt;
+  const accentIn = pf.elements.accent_color;
+  const mediaTools = () => import('./media-tools.js');
+  // de onde a IA e a cor tiram a imagem: vídeo usa a capa (poster); YouTube fica de fora
+  const imgSrcOf = (m) => (!m?.url || m.type === 'embed' || youtubeId(m.url) ? '' : m.type === 'video' ? (m.poster || '') : m.url);
+  const mainImage = () => coverIn.value || media.map(imgSrcOf).find(Boolean) || '';
+  const quietSet = (input, value) => {
+    input.value = value;
+    input.dataset.auto = '1';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    delete input.dataset.auto;
+  };
+
+  // Cor do projeto: vem da capa enquanto você não escolher uma
+  let colorAuto = !accentIn.value;
+  accentIn.addEventListener('input', () => { if (!accentIn.dataset.auto) colorAuto = false; });
+  // capa toda cinza (ex.: print de tela em preto e branco): tenta as imagens da galeria
+  const autoColor = async () => {
+    const srcs = [...new Set([coverIn.value, ...media.map(imgSrcOf)].filter(Boolean))].slice(0, 6);
+    if (!colorAuto || !srcs.length) return;
+    try {
+      const { colorFrom } = await mediaTools();
+      let hex = null;
+      for (const src of srcs) { hex = await colorFrom(src).catch(() => null); if (hex) break; }
+      if (!hex || !colorAuto || !accentIn.isConnected) return;
+      const btn = accentIn.parentElement.querySelector('.color-btn');
+      $('.color-btn__swatch', btn).style.background = hex;
+      $('.color-btn__hex', btn).textContent = hex;
+      quietSet(accentIn, hex);
+    } catch { /* imagem que não abre no canvas: fica sem cor automática */ }
+  };
+
+  // IA nas imagens: escreve o texto alternativo que falta e a legenda vazia
+  const imgRow = $('#img-ai-row');
+  const imgStatus = $('#img-ai-status');
+  const imgRetry = $('#img-ai-retry');
+  let imgBusy = false;
+  let imgTimer = null;
+  const imgSay = (text, kind = '') => {
+    imgRow.hidden = !text;
+    imgStatus.textContent = text;
+    imgRow.classList.toggle('is-busy', kind === 'busy');
+    imgRow.classList.toggle('is-error', kind === 'error');
+    imgRetry.hidden = kind !== 'error';
+  };
+  const imgPending = () => {
+    const list = media.filter((m) => !m.alt?.trim() && imgSrcOf(m)).map((m) => ({ m, src: imgSrcOf(m) }));
+    if (coverIn.value && !coverAltIn.value.trim()) list.unshift({ cover: true, src: coverIn.value });
+    return list;
+  };
+  // atualiza os campos das mídias sem redesenhar (não tira o foco de quem digita)
+  const paintMediaText = () => $$('[data-i]', repMedia).forEach((el) => {
+    const m = media[Number(el.dataset.i)];
+    for (const k of ['alt', 'caption']) {
+      const input = $(`[data-k="${k}"]`, el);
+      if (input && document.activeElement !== input && input.value !== (m?.[k] || '')) input.value = m?.[k] || '';
+    }
+  });
+  const runImages = async () => {
+    clearTimeout(imgTimer);
+    if (imgBusy || !pf.isConnected) return;
+    const todo = imgPending();
+    if (!todo.length) return;
+    if (DEMO_MODE) { imgSay('No modo demonstração a IA não descreve as imagens (precisa do Supabase configurado).'); return; }
+    imgBusy = true;
+    const { aiThumb } = await mediaTools();
+    let done = 0;
+    try {
+      for (let i = 0; i < todo.length; i += 4) {
+        const batch = todo.slice(i, i + 4);
+        imgSay(`A IA está descrevendo as imagens (${i + 1}–${i + batch.length} de ${todo.length})…`, 'busy');
+        const items = [];
+        for (const [k, t] of batch.entries()) {
+          try { items.push({ id: String(i + k), image: await aiThumb(t.src), caption: t.m?.caption || '' }); } catch { /* imagem que não abre: pula */ }
+        }
+        if (!items.length) continue;
+        const { items: out } = await assistant({ action: 'imagens', title: pf.elements.title.value, description: descField().value, items });
+        if (!pf.isConnected) return;
+        for (const r of out || []) {
+          const t = todo[Number(r.id)];
+          if (!t) continue;
+          if (t.cover) {
+            if (!coverAltIn.value.trim() && r.alt) { quietSet(coverAltIn, r.alt); done++; }
+          } else if (media.includes(t.m)) {
+            if (!t.m.alt?.trim() && r.alt) { t.m.alt = r.alt; done++; }
+            if (!t.m.caption?.trim() && r.legenda) t.m.caption = r.legenda;
+          }
+        }
+        paintMediaText();
+        drawerDirty = true;
+        queueDraft();
+      }
+      imgSay(done ? `A IA escreveu o texto alternativo de ${done} imagem${done > 1 ? 's' : ''} (e as legendas que estavam vazias). Ajuste se quiser.` : '');
+    } catch (err) {
+      const why = errorMessage(err).replace(/\.$/, '');
+      imgSay(`A IA parou: ${why}. As imagens sem descrição continuam sem.`, 'error');
+      notes.notify('sistema', 'A IA parou: imagens sem texto alternativo', `${pf.elements.title.value || 'Projeto sem nome'}: ${why}.`);
+    } finally {
+      imgBusy = false;
+    }
+  };
+  const queueImages = (delay = 1200) => { clearTimeout(imgTimer); imgTimer = setTimeout(runImages, delay); };
+  imgRetry.onclick = () => runImages();
+
+  // Tags sugeridas pela IA (uma vez por abertura do editor). Projeto ainda sem
+  // tags: as que já existem entram direto; as novas ficam como sugestão.
+  let tagsAsked = false;
+  let tagsTimer = null;
+  const runTags = async () => {
+    clearTimeout(tagsTimer);
+    const title = pf.elements.title.value.trim();
+    const description = descField().value.trim();
+    if (tagsAsked || DEMO_MODE || !pf.isConnected || !title || (!description && !mainImage())) return;
+    tagsAsked = true;
+    try {
+      const src = mainImage();
+      const image = src ? await (await mediaTools()).aiThumb(src, 512).catch(() => undefined) : undefined;
+      const res = await assistant({ action: 'tags', title, description, available: DATA.tags.map((t) => t.name), image });
+      if (!pf.isConnected) return;
+      const fresh = (n) => !chosen.some((t) => normalizeText(t.name) === normalizeText(n));
+      if (!chosen.length && res.tags?.length) {
+        res.tags.forEach((n) => createTag(n));
+        aiTagNote = `A IA escolheu: ${res.tags.join(', ')}.`;
+        drawerDirty = true;
+        redraw();
+      } else {
+        aiTags.push(...(res.tags || []).filter(fresh));
+      }
+      aiNew.push(...(res.novas || []).filter(fresh));
+      drawSuggestGh();
+    } catch (err) {
+      const why = errorMessage(err).replace(/\.$/, '');
+      aiTagNote = `A IA parou e não sugeriu tags: ${why}.`;
+      drawSuggestGh();
+      notes.notify('sistema', 'A IA parou: tags não sugeridas', `${title}: ${why}.`);
+    }
+  };
+  queueTags = (delay = 2500) => { clearTimeout(tagsTimer); tagsTimer = setTimeout(runTags, delay); };
+
+  // capa nova: texto alternativo e cor da capa antiga não valem mais
+  let lastCover = coverIn.value;
+  coverIn.addEventListener('input', () => {
+    if (coverIn.value === lastCover) return;
+    lastCover = coverIn.value;
+    if (coverAltIn.value) quietSet(coverAltIn, '');
+    autoColor();
+    queueImages();
+    queueTags();
+  });
+  pf.elements.title.addEventListener('input', () => queueTags(4000));
+  // mídias novas (enviadas, importadas ou atualizadas do GitHub)
+  const baseDrawMedia2 = drawMedia;
+  drawMedia = () => { baseDrawMedia2(); if (imgPending().length) queueImages(1500); if (!coverIn.value) autoColor(); };
+
+  // ao abrir: completa o que faltar
+  autoColor();
+  if (imgPending().length) queueImages(1500);
+  if (!chosen.length || opts.imported) queueTags(3000);
 
   // Atualizar do GitHub: só aparece quando o projeto tem o link de um repositório
   const ghLink = () => links.some((l) => /github\.com\/[\w.-]+\/[\w.-]+/i.test(l.url || ''));
@@ -2376,6 +2600,7 @@ function editProject(p, opts = {}) {
         queueDraft();
         status.textContent = `Atualizado: ${res.summary}. Salve o projeto para levar ao site.`;
         toast('Mídias atualizadas do GitHub');
+        notes.notify('sistema', `Mídias atualizadas do GitHub: ${$('#drawer-form').elements.title.value || 'projeto'}`, `${res.summary}. Falta salvar o projeto.`);
       }
       if (res.skipped?.length) toast(`Ficaram de fora: ${res.skipped.join('; ')}.`, 'error');
     } catch (err) {
@@ -2456,10 +2681,11 @@ async function openGitHubImport() {
     upload: (file, opts) => db.upload(file, 'projetos', 'image/*,video/*', opts),
     discardUploads: () => cleanupFiles([...sessionUploads]),
     confirm: confirmDialog,
-    onImported: ({ project, suggest, notes, uploaded }) => {
+    onImported: ({ project, suggest, notes: warnings, uploaded }) => {
       editProject(project, { title: 'Importado do GitHub', imported: true, suggest });
       toast(`Importado: ${uploaded ? `${uploaded} arquivo${uploaded > 1 ? 's' : ''}` : 'sem arquivos'}. Revise e publique.`);
-      notes.forEach((n) => toast(n, 'error'));
+      warnings.forEach((n) => toast(n, 'error'));
+      notes.notify('sistema', `Importado do GitHub: ${project.title}`, [`${uploaded || 0} arquivo(s) copiado(s). Falta revisar e salvar.`, ...warnings].join(' '));
     },
   });
   openDrawer({
@@ -2579,6 +2805,7 @@ const demoAuth = {
 };
 
 async function logout() {
+  notes.stop();
   if (!DEMO_MODE) return sb.auth.signOut();
   demoAuth.on = false;
   currentUser = null;
@@ -2650,6 +2877,7 @@ async function startApp() {
   try {
     DATA = await db.load();
     applyColors(DATA.settings);
+    notes.start().then(checkScheduledLive);
     currentId = SECTIONS.some((s) => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'identidade';
     renderSection();
   } catch (err) {

@@ -1,7 +1,11 @@
-# Backup semanal do Supabase: o banco (pg_dump) e os arquivos do bucket "media".
-# O resultado vai criptografado (AES-256) como artefato da execução e fica 90 dias
-# em Actions → Backup do Supabase → a execução → Artifacts.
-# De quebra, o acesso semanal ao banco evita que o projeto gratuito pause por falta de uso.
+# Backup diário do Supabase: o banco (pg_dump) e os arquivos do bucket "media".
+# Roda todo dia às 3h (horário de Brasília). O resultado vai criptografado (AES-256)
+# como artefato em Actions → Backup do Supabase → a execução → Artifacts.
+#
+# Ciclo de vida: toda segunda-feira, depois do backup do dia, os backups dos dias
+# anteriores são apagados e fica só o mais recente. Assim nunca há mais que 7.
+# Se o backup falhar, chega um alerta no painel (sino).
+# De quebra, o acesso diário ao banco evita que o projeto gratuito pause por falta de uso.
 #
 # Segredos necessários (Settings → Secrets and variables → Actions):
 #   SUPABASE_DB_URL            connection string do Session pooler (o GitHub só tem IPv4)
@@ -12,11 +16,17 @@ name: Backup do Supabase
 
 on:
   schedule:
-    - cron: '0 6 * * 1' # toda segunda-feira, 3h no horário de Brasília
-  workflow_dispatch: {}  # botão "Run workflow" para rodar na hora
+    - cron: '0 6 * * *' # todo dia, 3h no horário de Brasília
+  workflow_dispatch:     # botão "Run workflow" para rodar na hora
+    inputs:
+      limpar:
+        description: 'Apagar agora os backups antigos (fica só o mais recente)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write # para apagar os backups antigos (ciclo de vida)
 
 jobs:
   backup:
@@ -24,6 +34,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+
+      # dia da semana no horário de Brasília (1 = segunda)
+      - run: echo "WEEKDAY=$(TZ=America/Sao_Paulo date +%u)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
         with:
@@ -44,7 +57,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          test -n "$DATABASE_URL" || { echo "::error::Falta o segredo SUPABASE_DB_URL (Settings → Secrets and variables → Actions). Veja o README, em Backup semanal."; exit 1; }
+          test -n "$DATABASE_URL" || { echo "::error::Falta o segredo SUPABASE_DB_URL (Settings → Secrets and variables → Actions). Veja o README, em Backup diário."; exit 1; }
           mkdir -p backup
           /usr/lib/postgresql/17/bin/pg_dump "$DATABASE_URL" --schema=public --data-only --inserts \
             --exclude-table-data=public.admins --no-owner --no-privileges -f backup/banco.sql
@@ -72,4 +85,25 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}.tar.gz.gpg
-          retention-days: 90
+          retention-days: 14 # rede de segurança: o ciclo de vida apaga antes
+
+      # Segunda-feira (ou pedido no "Run workflow"): fica só o backup mais recente
+      - name: Ciclo de vida (apaga os backups dos dias anteriores)
+        if: github.event.inputs.limpar == 'true' || (github.event_name == 'schedule' && env.WEEKDAY == '1')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          ids=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" --paginate             -q '.artifacts[] | select(.name | startswith("backup-")) | select(.name != "${{ env.NAME }}") | .id')
+          n=0
+          for id in $ids; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" && n=$((n+1)); done
+          echo "Backups antigos apagados: $n (fica só o ${{ env.NAME }})"
+          node scripts/notify.mjs sistema "Backups da semana organizados" "Ficou só o backup mais recente (${{ env.NAME }}); $n backup(s) antigo(s) apagado(s)." "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Avisa no painel se o backup falhou
+        if: failure()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/notify.mjs alerta "O backup do banco falhou" "O backup diário não terminou. Abra a execução para ver o motivo." "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

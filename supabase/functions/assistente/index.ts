@@ -11,6 +11,15 @@
 //    Escreve a descrição curta do projeto com IA, no tom das descrições que
 //    você já tem (examples).
 //
+//  POST { action: 'imagens', title, description, items: [{ id, image, caption }] }
+//    Olha as imagens (image = data:image/jpeg;base64,… já reduzida pelo painel)
+//    e devolve [{ id, alt, legenda }]: o texto alternativo (leitores de tela e
+//    Google) e uma legenda curta.
+//
+//  POST { action: 'tags', title, description, available, image? }
+//    Escolhe entre as tags que já existem (available) as que combinam com o
+//    projeto e sugere até 3 novas: { tags: [...], novas: [...] }.
+//
 //  IA: qualquer serviço no formato de chat da OpenAI. Padrão: Google Gemini
 //  (plano gratuito). Para trocar (ex.: um pago), mude só os segredos:
 //    AI_KEY    chave da API                         (obrigatório)
@@ -162,12 +171,15 @@ async function describe(input: Record<string, unknown>) {
     input.readme ? `README do repositório:\n${clip(input.readme, 12000)}` : '',
   ].filter(Boolean).join('\n\n');
 
-  const body: Record<string, unknown> = {
-    model: AI_MODEL,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    temperature: 0.6,
-    max_tokens: 1024,
-  };
+  const text = (await chat([{ role: 'system', content: system }, { role: 'user', content: user }])).replace(/^["“\s]+|["”\s]+$/g, '').trim();
+  if (!text) throw new Friendly('A IA não devolveu texto. Tente de novo.');
+  return { text };
+}
+
+// Conversa com a IA (formato de chat da OpenAI) e devolve o texto da resposta
+async function chat(messages: unknown[], { maxTokens = 1024, temperature = 0.6 } = {}) {
+  if (!AI_KEY) throw new Friendly('Falta a chave da IA (segredo AI_KEY no Supabase). Veja o README, em "Atualização automática (GitHub Actions)".');
+  const body: Record<string, unknown> = { model: AI_MODEL, messages, temperature, max_tokens: maxTokens };
   // Gemini Flash: pensa pouco (mais rápido e gasta menos da cota grátis)
   if (AI_URL.includes('generativelanguage.googleapis.com')) body.reasoning_effort = 'low';
 
@@ -187,9 +199,77 @@ async function describe(input: Record<string, unknown>) {
   if (res.status === 401 || res.status === 403) throw new Friendly('A chave da IA foi recusada. Confira o segredo AI_KEY no Supabase.');
   if (!res.ok) throw new Friendly(`A IA respondeu com erro ${res.status}.`);
   const data = await res.json();
-  const text = String(data?.choices?.[0]?.message?.content || '').replace(/^["“\s]+|["”\s]+$/g, '').trim();
-  if (!text) throw new Friendly('A IA não devolveu texto. Tente de novo.');
-  return { text };
+  return String(data?.choices?.[0]?.message?.content || '');
+}
+
+// A IA às vezes cerca o JSON com ```json … ```: pega só o objeto/lista
+function parseJson(text: string) {
+  const m = text.match(/[\[{][\s\S]*[\]}]/);
+  try { return JSON.parse(m ? m[0] : text); } catch { throw new Friendly('A IA respondeu num formato inesperado. Tente de novo.'); }
+}
+
+const MAX_AI_IMAGE = 1_500_000; // cada imagem já chega reduzida (~768 px)
+function imagePart(dataUrl: unknown) {
+  const url = String(dataUrl || '');
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) || url.length > MAX_AI_IMAGE) throw new Friendly('Imagem inválida para a IA.');
+  return { type: 'image_url', image_url: { url } };
+}
+const clipText = (v: unknown, n: number) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+// ---------------------------------------------------------------------
+//  Imagens: texto alternativo e legenda
+// ---------------------------------------------------------------------
+async function describeImages(input: Record<string, unknown>) {
+  const items = (Array.isArray(input.items) ? input.items : []).slice(0, 6) as Record<string, unknown>[];
+  if (!items.length) return { items: [] };
+  const system = [
+    'Você descreve imagens de projetos do portfólio de um designer UX/UI e gráfico brasileiro.',
+    'Para cada imagem, escreva em português do Brasil:',
+    '- "alt": texto alternativo para leitores de tela, objetivo, de 8 a 25 palavras, dizendo o que aparece (tela, peça, contexto). Sem começar com "imagem de" ou "foto de".',
+    '- "legenda": legenda curta para a galeria, de 2 a 7 palavras, como um título (ex.: "Tela inicial do app", "Cartaz da campanha").',
+    'Se a imagem já tiver uma legenda dada pela pessoa, use-a como contexto e mantenha o sentido.',
+    'Responda só com JSON: [{"id": "...", "alt": "...", "legenda": "..."}], na mesma ordem e com os mesmos ids.',
+  ].join('\n');
+  const content: unknown[] = [{
+    type: 'text',
+    text: `Projeto: ${clipText(input.title, 200) || '(sem nome)'}${input.description ? `\nDescrição: ${clipText(input.description, 600)}` : ''}`,
+  }];
+  for (const it of items) {
+    content.push({ type: 'text', text: `Imagem id=${clipText(it.id, 60)}${it.caption ? ` (legenda atual: ${clipText(it.caption, 120)})` : ''}:` });
+    content.push(imagePart(it.image));
+  }
+  const out = parseJson(await chat([{ role: 'system', content: system }, { role: 'user', content }], { maxTokens: 2048, temperature: 0.3 }));
+  const list = (Array.isArray(out) ? out : out?.items || []) as Record<string, unknown>[];
+  return {
+    items: list.map((r) => ({ id: clipText(r.id, 60), alt: clipText(r.alt, 300), legenda: clipText(r.legenda, 80) })).filter((r) => r.id && (r.alt || r.legenda)),
+  };
+}
+
+// ---------------------------------------------------------------------
+//  Tags sugeridas
+// ---------------------------------------------------------------------
+async function suggestTags(input: Record<string, unknown>) {
+  const available = (Array.isArray(input.available) ? input.available : []).map((t) => clipText(t, 40)).filter(Boolean).slice(0, 80);
+  const system = [
+    'Você organiza as tags de projetos do portfólio de um designer UX/UI e gráfico brasileiro.',
+    'Escolha, entre as tags disponíveis, de 1 a 5 que descrevem bem o projeto (área, tipo de entrega, plataforma).',
+    'Depois sugira até 3 tags novas, curtas (1 a 2 palavras), só se fizerem muita falta e não forem sinônimo de uma disponível.',
+    'Use só o que as informações e a imagem mostram. Responda só com JSON: {"tags": ["..."], "novas": ["..."]}.',
+  ].join('\n');
+  const text = [
+    `Projeto: ${clipText(input.title, 200) || '(sem nome)'}`,
+    input.description ? `Descrição: ${clipText(input.description, 800)}` : '',
+    input.readme ? `Trecho do README: ${clipText(input.readme, 3000)}` : '',
+    `Tags disponíveis: ${available.length ? available.join(', ') : '(nenhuma ainda)'}`,
+  ].filter(Boolean).join('\n');
+  const content: unknown[] = [{ type: 'text', text }];
+  if (input.image) content.push(imagePart(input.image));
+  const out = parseJson(await chat([{ role: 'system', content: system }, { role: 'user', content }], { maxTokens: 512, temperature: 0.2 })) as Record<string, unknown>;
+  const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const byNorm = new Map(available.map((t) => [norm(t), t]));
+  const tags = [...new Set((Array.isArray(out?.tags) ? out.tags : []).map((t) => byNorm.get(norm(String(t)))).filter(Boolean))].slice(0, 5);
+  const novas = [...new Set((Array.isArray(out?.novas) ? out.novas : []).map((t) => clipText(t, 30)).filter((t) => t && !byNorm.has(norm(t))))].slice(0, 3);
+  return { tags, novas };
 }
 
 // ---------------------------------------------------------------------
@@ -201,6 +281,8 @@ Deno.serve(async (req) => {
     const input = await req.json().catch(() => ({}));
     if (input.action === 'link') return reply(await readLink(input.url));
     if (input.action === 'descrever') return reply(await describe(input));
+    if (input.action === 'imagens') return reply(await describeImages(input));
+    if (input.action === 'tags') return reply(await suggestTags(input));
     return reply({ error: 'Ação desconhecida.' }, 400);
   } catch (err) {
     if (err instanceof Friendly) return reply({ error: err.message }, 400);

@@ -1,0 +1,85 @@
+# Versão: quando chega um commit com título "vX.Y.Z: o que mudou", cria a
+# tag e a Release no GitHub (com a lista do que entrou desde a anterior),
+# atualiza o CHANGELOG.md e avisa no painel.
+# O CHANGELOG é um commit do robô: antes do próximo push, rode git pull.
+name: Versão
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: versao
+  cancel-in-progress: false
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Procurar versão nova
+        id: v
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..HEAD"; else range="-n 20 HEAD"; fi
+          found=""
+          while IFS=$'\t' read -r hash subject; do
+            ver=$(printf '%s' "$subject" | grep -oE '^v[0-9]+\.[0-9]+\.[0-9]+' || true)
+            [ -z "$ver" ] && continue
+            git rev-parse -q --verify "refs/tags/$ver" >/dev/null && continue
+            found="$ver"; target="$hash"; title="${subject#*: }"; break
+          done < <(git log --format=$'%H\t%s' $range)
+          if [ -z "$found" ]; then echo "Nenhuma versão nova neste push."; exit 0; fi
+          echo "version=$found" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          { echo "title<<FIM"; echo "$title"; echo "FIM"; } >> "$GITHUB_OUTPUT"
+          echo "Versão nova: $found ($title)"
+
+      - name: Criar a Release
+        if: steps.v.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TARGET: ${{ steps.v.outputs.target }}
+          TITLE: ${{ steps.v.outputs.title }}
+        run: |
+          node scripts/changelog.mjs --notes "$VERSION" > notes.md
+          gh release create "$VERSION" --target "$TARGET" --title "$VERSION — $TITLE" --notes-file notes.md
+
+      - name: Atualizar o CHANGELOG.md
+        if: steps.v.outputs.version
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          git fetch --tags
+          node scripts/changelog.mjs
+          if git diff --quiet -- CHANGELOG.md && git ls-files --error-unmatch CHANGELOG.md >/dev/null 2>&1; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "changelog: $VERSION [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Avisar no painel
+        if: steps.v.outputs.version
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NOTIFY_SOURCE: versao
+          VERSION: ${{ steps.v.outputs.version }}
+          TITLE: ${{ steps.v.outputs.title }}
+        run: node scripts/notify.mjs sistema "Versão $VERSION publicada" "$TITLE" "${{ github.server_url }}/${{ github.repository }}/releases/tag/$VERSION"

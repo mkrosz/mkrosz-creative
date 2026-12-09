@@ -88,6 +88,10 @@
       </div>
       <nav class="side__nav" id="side-nav" aria-label="Seções do painel"></nav>
       <div class="side__foot">
+        <button class="side__btn side__bell" type="button" id="notif-open" aria-label="Notificações" aria-haspopup="dialog" aria-controls="notif">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+          <span>Notificações</span><b class="side__badge" id="notif-count" hidden></b>
+        </button>
         <a class="side__site" href="../" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg><span>Ver site</span>
         </a>
@@ -130,6 +134,29 @@
         <button class="btn btn--primary" type="submit" id="drawer-save">Salvar</button>
       </footer>
     </form>
+  </div>
+
+  <!-- NOTIFICAÇÕES (painel lateral aberto pelo sino) -->
+  <div class="notif" id="notif" hidden>
+    <div class="notif__backdrop" data-notif-close></div>
+    <aside class="notif__panel" role="dialog" aria-modal="true" aria-labelledby="notif-title" tabindex="-1">
+      <header class="drawer__head">
+        <h2 id="notif-title">Notificações</h2>
+        <button class="icon-btn" type="button" data-notif-close aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="notif__body">
+        <div class="tabs" role="tablist" aria-label="Tipo de notificação">
+          <button type="button" role="tab" data-notif-tab="sistema">Sistema <span class="badge" data-count="sistema"></span></button>
+          <button type="button" role="tab" data-notif-tab="alerta">Alertas <span class="badge badge--alert" data-count="alerta"></span></button>
+        </div>
+        <div class="notif__list" id="notif-list" aria-live="polite"></div>
+      </div>
+      <footer class="drawer__foot">
+        <button class="btn btn--ghost btn--sm" type="button" data-notif-read>Marcar todas como lidas</button>
+        <span class="spacer"></span>
+        <button class="btn btn--ghost btn--sm" type="button" data-notif-clear>Limpar esta aba</button>
+      </footer>
+    </aside>
   </div>
 
   <!-- CONFIRMAÇÃO -->

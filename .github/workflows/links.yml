@@ -1,0 +1,34 @@
+# Links quebrados: toda segunda às 9h (Brasília) confere os links dos
+# projetos, redes sociais, certificados e as imagens do storage.
+# Link que sumiu (404/410) ou site que deixou de existir vira um aviso na aba
+# "Alertas" do painel. Sites que bloqueiam robôs (LinkedIn…) só aparecem no log.
+# Também dá para rodar na hora: Actions > Links quebrados > Run workflow.
+name: Links quebrados
+
+on:
+  schedule:
+    - cron: '0 12 * * 1' # 12h UTC = 9h em Brasília, segunda-feira
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links
+  cancel-in-progress: true
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Conferir links
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/check-links.mjs

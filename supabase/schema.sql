@@ -249,6 +249,29 @@ alter table public.projects add column if not exists offline boolean not null de
 alter table public.projects add column if not exists publish_at timestamptz;
 -- poster: imagem de capa de um vídeo da galeria (aparece até o vídeo carregar)
 alter table public.project_media add column if not exists poster text;
+-- alt: texto alternativo da imagem (leitores de tela e Google), escrito pela IA no painel
+alter table public.project_media add column if not exists alt text;
+alter table public.projects add column if not exists cover_alt text;
+-- og_image_url: imagem de compartilhamento (1200×630) gerada pelo painel ao salvar
+alter table public.projects add column if not exists og_image_url text;
+
+-- ---------------------------------------------------------------------
+--  NOTIFICAÇÕES do painel (só o admin vê)
+--    level 'sistema': o que aconteceu (projeto criado, IA falhou, versão nova…)
+--    level 'alerta':  o que precisa de atenção (link quebrado, backup falhou…)
+--  O painel e as GitHub Actions (com a service_role key) escrevem aqui.
+-- ---------------------------------------------------------------------
+create table if not exists public.notifications (
+  id         uuid primary key default gen_random_uuid(),
+  level      text not null default 'sistema' check (level in ('sistema', 'alerta')),
+  title      text not null,
+  body       text,
+  link       text,
+  source     text not null default 'painel',
+  read_at    timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists notifications_created_idx on public.notifications (created_at desc);
 
 -- O projeto está no ar? Publicado e, se agendado, a data já chegou.
 create or replace function public.project_is_live(p_published boolean, p_publish_at timestamptz)
@@ -326,6 +349,7 @@ alter table public.project_tags  enable row level security;
 alter table public.project_media enable row level security;
 alter table public.project_links enable row level security;
 alter table public.education     enable row level security;
+alter table public.notifications enable row level security;
 
 -- admins: cada usuário só enxerga a própria linha (para o painel saber se é admin)
 drop policy if exists "admins read self" on public.admins;
@@ -363,11 +387,15 @@ create policy "public read project_links" on public.project_links for select usi
 drop policy if exists "public read education" on public.education;
 create policy "public read education" on public.education for select using (true);
 
+-- notificações: só o admin lê
+drop policy if exists "admin read notifications" on public.notifications;
+create policy "admin read notifications" on public.notifications for select to authenticated using ((select public.is_admin()));
+
 -- escrita: somente admins
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','social_links','tags','projects','project_tags','project_media','project_links','education']
+  foreach t in array array['settings','social_links','tags','projects','project_tags','project_media','project_links','education','notifications']
   loop
     execute format('drop policy if exists "admin insert %1$s" on public.%1$I', t);
     execute format('drop policy if exists "admin update %1$s" on public.%1$I', t);
@@ -435,10 +463,10 @@ begin
   end if;
 
   if pid is null then
-    insert into public.projects (title, slug, short_description, project_date, cover_url, accent_color, published, offline, publish_at, sort_order)
+    insert into public.projects (title, slug, short_description, project_date, cover_url, cover_alt, og_image_url, accent_color, published, offline, publish_at, sort_order)
     values (
       payload ->> 'title', coalesce(payload ->> 'slug', ''), payload ->> 'short_description',
-      nullif(payload ->> 'project_date', '')::date, payload ->> 'cover_url', payload ->> 'accent_color',
+      nullif(payload ->> 'project_date', '')::date, payload ->> 'cover_url', nullif(payload ->> 'cover_alt', ''), nullif(payload ->> 'og_image_url', ''), payload ->> 'accent_color',
       coalesce((payload ->> 'published')::boolean, true),
       coalesce((payload ->> 'offline')::boolean, false),
       nullif(payload ->> 'publish_at', '')::timestamptz,
@@ -452,6 +480,8 @@ begin
       short_description = payload ->> 'short_description',
       project_date = nullif(payload ->> 'project_date', '')::date,
       cover_url = payload ->> 'cover_url',
+      cover_alt = nullif(payload ->> 'cover_alt', ''),
+      og_image_url = coalesce(nullif(payload ->> 'og_image_url', ''), og_image_url),
       accent_color = payload ->> 'accent_color',
       published = coalesce((payload ->> 'published')::boolean, published),
       offline = coalesce((payload ->> 'offline')::boolean, offline),
@@ -466,8 +496,8 @@ begin
   insert into public.project_tags (project_id, tag_id)
   select pid, t::uuid from jsonb_array_elements_text(coalesce(payload -> 'tag_ids', '[]')) t;
 
-  insert into public.project_media (project_id, type, url, caption, poster, sort_order)
-  select pid, coalesce(m ->> 'type', 'image'), m ->> 'url', m ->> 'caption', nullif(m ->> 'poster', ''), (ord - 1)::int
+  insert into public.project_media (project_id, type, url, caption, alt, poster, sort_order)
+  select pid, coalesce(m ->> 'type', 'image'), m ->> 'url', m ->> 'caption', nullif(m ->> 'alt', ''), nullif(m ->> 'poster', ''), (ord - 1)::int
   from jsonb_array_elements(coalesce(payload -> 'media', '[]')) with ordinality as x(m, ord)
   where coalesce(m ->> 'url', '') <> '';
 

@@ -1,0 +1,71 @@
+# Desempenho: a cada mudança no site (página, estilos, scripts), roda o
+# Lighthouse 3 vezes (celular) e compara a mediana com a última vez.
+#   - alguma nota caiu 5 pontos ou mais, ou ficou abaixo de 80 → "Alertas"
+#   - as notas mudaram → "Sistema" (só registro)
+# As notas da última vez ficam guardadas no cache das Actions.
+name: Desempenho
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', '404.html', 'assets/**', 'shared/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lighthouse
+  cancel-in-progress: true
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Notas da última vez
+        uses: actions/cache/restore@v4
+        with:
+          path: .lighthouse/last.json
+          key: lighthouse-${{ github.run_id }}
+          restore-keys: lighthouse-
+
+      - name: Rodar o Lighthouse (3 vezes)
+        run: |
+          mkdir -p .lighthouse
+          python3 -m http.server 8080 >/dev/null 2>&1 &
+          sleep 2
+          for i in 1 2 3; do
+            npx -y lighthouse@12 http://localhost:8080/ --quiet \
+              --only-categories=performance,accessibility,best-practices,seo \
+              --output=json --output-path=".lighthouse/run-$i.json" \
+              --chrome-flags="--headless=new --no-sandbox"
+          done
+
+      - name: Comparar e avisar no painel
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_TITLE: ${{ github.event.head_commit.message }}
+        run: |
+          export COMMIT_TITLE="$(printf '%s' "$COMMIT_TITLE" | head -n1)"
+          node scripts/lighthouse.mjs
+
+      - name: Guardar as notas para a próxima vez
+        uses: actions/cache/save@v4
+        with:
+          path: .lighthouse/last.json
+          key: lighthouse-${{ github.run_id }}
+
+      - name: Relatório completo (abre em googlechrome.github.io/lighthouse/viewer)
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse
+          path: .lighthouse/run-1.json
+          retention-days: 14

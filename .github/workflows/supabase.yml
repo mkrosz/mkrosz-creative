@@ -11,7 +11,8 @@
 #   SUPABASE_URL           Project URL (já usado no backup)
 #   SUPABASE_ACCESS_TOKEN  token da sua conta: supabase.com/dashboard/account/tokens
 #   GEMINI_API_KEY         chave grátis do Google AI Studio (aistudio.google.com/apikey)
-#   BACKUP_PASSPHRASE      senha dos backups (já usada no backup semanal)
+#   BACKUP_PASSPHRASE      senha dos backups (já usada no backup diário)
+#   SUPABASE_SERVICE_ROLE_KEY  para mandar os avisos para o painel (sino)
 # Variáveis opcionais (aba Variables) para trocar a IA sem mexer no código:
 #   AI_URL, AI_MODEL       (e troque o segredo GEMINI_API_KEY pela chave do serviço novo)
 name: 'Supabase: banco e funções'
@@ -124,6 +125,19 @@ jobs:
           CI: 'true'
         run: node scripts/setup-supabase.mjs
 
+      - name: Avisa no painel
+        if: always() && steps.segredos.outputs.ok == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESULTADO: ${{ job.status }}
+        run: |
+          if [ "$RESULTADO" = "success" ]; then
+            node scripts/notify.mjs sistema "Banco do Supabase atualizado" "As mudanças do supabase/schema.sql já valem no site." "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          else
+            node scripts/notify.mjs alerta "A atualização do banco falhou" "O schema não foi aplicado. Abra a execução para ver o motivo (o backup feito antes está nela)." "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+
   funcoes:
     name: Funções do Supabase
     needs: mudancas
@@ -176,3 +190,10 @@ jobs:
             echo "Publicando $fn"
             supabase functions deploy "$fn" --project-ref "$REF" --use-api --yes
           done
+
+      - name: Avisa no painel se falhou
+        if: failure() && steps.segredos.outputs.ok == 'true'
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/notify.mjs alerta "As funções do Supabase não foram publicadas" "A IA e o Preencher pelo link podem estar com a versão antiga. Abra a execução para ver o motivo." "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+

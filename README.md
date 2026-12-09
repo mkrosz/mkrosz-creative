@@ -78,10 +78,18 @@ portfolio/
 ├── idv/                  # identidade visual + logos para baixar (idv/exportar/)
 ├── scripts/
 │   ├── setup-supabase.mjs  # instala o banco inteiro (npm run setup)
-│   └── backup-storage.mjs  # baixa os arquivos do bucket (usado no backup)
+│   ├── backup-storage.mjs  # baixa os arquivos do bucket (usado no backup)
+│   ├── notify.mjs          # manda uma notificação para o sino do painel
+│   ├── check-links.mjs     # confere os links do portfólio
+│   ├── lighthouse.mjs      # compara as notas do Lighthouse
+│   └── changelog.mjs       # monta o CHANGELOG.md pelo histórico do git
+├── api/                  # funções da Vercel: /p/<slug>, /sitemap.xml, /robots.txt
 ├── .github/workflows/
-│   ├── backup.yml        # backup semanal do banco e dos arquivos (GitHub Actions)
+│   ├── backup.yml        # backup diário do banco e dos arquivos (GitHub Actions)
 │   ├── supabase.yml      # atualiza o banco e publica as funções sozinho a cada push
+│   ├── links.yml         # links quebrados, toda segunda
+│   ├── lighthouse.yml    # notas de desempenho a cada mudança no site
+│   ├── versao.yml        # tag, Release e CHANGELOG a cada commit "vX.Y.Z: …"
 │   └── verificar.yml     # confere a sintaxe do código a cada push e pull request
 └── supabase/
     ├── schema.sql        # tabelas, RLS, triggers, funções e storage
@@ -179,9 +187,11 @@ O envio de e-mail padrão do Supabase é só para testes: manda poucos e-mails p
 
 > A anon key é pública por design: quem protege os dados são as policies do `schema.sql`. Nunca coloque a `service_role` key no front-end.
 
-### Backup semanal (GitHub Actions)
+### Backup diário (GitHub Actions)
 
-O plano gratuito não tem backup que você consiga baixar, e o projeto **pausa depois de 7 dias sem uso**. O arquivo `.github/workflows/backup.yml` resolve os dois: toda segunda-feira (3h, horário de Brasília) o GitHub copia o banco e todos os arquivos do bucket `media`, criptografa tudo e guarda por 90 dias. Esse acesso semanal também mantém o projeto ativo.
+O plano gratuito não tem backup que você consiga baixar, e o projeto **pausa depois de 7 dias sem uso**. O arquivo `.github/workflows/backup.yml` resolve os dois: **todo dia às 3h (horário de Brasília)** o GitHub copia o banco e todos os arquivos do bucket `media` e criptografa tudo. Esse acesso diário também mantém o projeto ativo.
+
+**Ciclo de vida:** na segunda-feira, depois do backup do dia, os backups dos outros dias são apagados e fica **só o mais recente**. Assim nunca há mais de 7 backups guardados (cada um some sozinho em 14 dias, por segurança). Para fazer a limpeza na hora: **Run workflow** com **limpar** marcado. Se o backup falhar, aparece um aviso na aba **Alertas** das notificações do painel.
 
 Para ligar, no repositório do portfólio no GitHub, vá em **Settings → Secrets and variables → Actions → New repository secret** e crie:
 
@@ -226,7 +236,12 @@ Depois de configurado, você não precisa mais rodar nada no computador quando o
 | -------- | ----------- | --------- |
 | **Supabase: banco e funções** (`supabase.yml`) | push na `main` que mexe em `supabase/` | Se o `schema.sql` mudou: **copia os dados primeiro** (backup criptografado, 30 dias, em Artifacts) e depois roda o schema, igual ao `npm run setup`. Se `supabase/functions/` mudou: publica as funções e atualiza a chave da IA. |
 | **Verificar** (`verificar.yml`) | todo push e pull request | Confere se todo o JavaScript abre sem erro e se as funções passam na checagem de tipos. Não precisa de segredo. |
-| **Backup do Supabase** (`backup.yml`) | toda segunda, 3h | Backup completo (banco + arquivos), como explicado acima. |
+| **Backup do Supabase** (`backup.yml`) | todo dia, 3h | Backup completo (banco + arquivos), como explicado acima; na segunda deixa só o mais recente. |
+| **Links quebrados** (`links.yml`) | toda segunda, 9h | Confere os links dos projetos, redes, certificados e as mídias do storage. Link que sumiu (404) ou site que não existe mais vira um aviso em **Alertas**. Sites que bloqueiam robôs (LinkedIn) só aparecem no log. |
+| **Desempenho** (`lighthouse.yml`) | push que mexe no site (`index.html`, `assets/`, `shared/`) | Roda o Lighthouse 3 vezes (celular) e compara com a última vez. Nota que caiu 5 pontos ou mais, ou ficou abaixo de 80 → **Alertas**; notas que mudaram → **Sistema**. |
+| **Versão** (`versao.yml`) | commit com título `vX.Y.Z: o que mudou` | Cria a tag e a **Release** no GitHub com o que entrou desde a anterior, atualiza o `CHANGELOG.md` e avisa em **Sistema**. O CHANGELOG é um commit do robô: rode `git pull` antes do próximo push. |
+
+Todas avisam no **sino do painel** (precisam dos segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`; sem eles, só não avisam).
 
 Para rodar na hora: **Actions → Supabase: banco e funções → Run workflow** (faz banco e funções). Sem os segredos, ele não falha: só avisa o que falta e pula.
 
@@ -256,6 +271,14 @@ Segredos (**Settings → Secrets and variables → Actions → New repository se
 Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **editor de foto**: corte numa proporção (Original, 1:1, 4:3, 4:5, 16:9, 9:16 — cada campo já abre na proporção em que a foto aparece no site), arraste e dê zoom para enquadrar, gire, espelhe e ajuste brilho, contraste e saturação. **Enviar sem editar** manda o arquivo como está; na galeria, cancelar pula só aquela foto. PNG e WebP continuam com o fundo transparente; o arquivo final tem no máximo 2560 px no maior lado. GIF e vídeo vão direto, sem editor. Depois de enviada, a foto pode ser editada de novo pelo **lápis** (na galeria do projeto e nos campos de imagem): o editor reabre a foto **original** com os ajustes como você deixou, então dá para mudar ou desfazer tudo (o original fica guardado junto, e o endereço da foto leva os ajustes depois do `#ed=`). Fotos editadas antes dessa versão reabrem a partir da versão editada.
 
 **Mídias mais leves, sem fazer nada:** toda foto JPG ou PNG enviada vira **WebP** com no máximo 2560 px (fica com o original se o WebP não sair menor; GIF e AVIF vão como estão). Ao enviar um **vídeo** para a galeria, abre a janela **Preparar vídeo**: pause no quadro que você quer como **capa** (a imagem que o site mostra até o vídeo carregar), escolha o tamanho (**720p**, **1080p** ou o original) e se quer **tirar o som**. **Comprimir e enviar** recodifica em MP4 no próprio navegador (Chrome, Edge ou Safari atual; usa a placa de vídeo, então é rápido); **Enviar sem comprimir** manda como está, só com a capa. Se o vídeo comprimido não sair menor, vai o original.
+
+**Notificações:** o sino no canto do painel (em todas as telas) abre um painel lateral com duas abas. **Sistema**: o que aconteceu (projeto criado, publicado, agendado que entrou no ar, importado do GitHub, banco atualizado, nova versão, notas do Lighthouse, IA que parou…). **Alertas**: o que pede atenção (backup ou atualização do banco que falhou, links quebrados, desempenho que caiu). O número no sino mostra as não lidas (vermelho quando há alerta); abrir a aba marca como lidas. Notificações lidas somem sozinhas depois de 60 dias.
+
+**IA nas imagens e nas tags (automático):** ao abrir, enviar mídias ou importar, a IA olha as imagens e escreve o **texto alternativo** (para leitor de tela e Google) de cada uma e da capa, e a **legenda** das que estão vazias (nunca troca uma legenda sua). Ela também sugere **tags**: num projeto ainda sem tags, as que já existem entram marcadas; as outras aparecem como **Sugeridas pela IA** (com "(nova)" quando a tag ainda não existe). Se a IA falhar, aparece **Tentar de novo** e uma notificação.
+
+**Cor do projeto automática:** enquanto você não escolher uma cor, ela vem da **capa** (a cor mais marcante, ajustada para aparecer bem nos dois temas). Capa só em preto e branco: usa as imagens da galeria. Escolheu uma cor à mão, ela não muda mais.
+
+**Compartilhar:** no site, o botão de compartilhar no projeto copia o link `/p/slug-do-projeto` (no celular abre o menu de compartilhar). Esse link mostra no WhatsApp, LinkedIn e X uma **imagem com o nome do projeto, a capa e a cor dele**, que o painel gera sozinho ao salvar. O site também tem `/sitemap.xml` (todos os projetos no ar, para o Google) e `/robots.txt`.
 
 **Legenda pelo nome do arquivo:** `2-tela-inicial.png` entra com a legenda "Tela inicial" (só quando o nome começa com número; nomes como `IMG_2034.jpg` ficam sem legenda).
 

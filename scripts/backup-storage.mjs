@@ -7,8 +7,9 @@
 // =====================================================================
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { supabaseOrigin } from './supabase-env.mjs';
 
-const URL_ = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const URL_ = supabaseOrigin();
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const BUCKET = process.env.STORAGE_BUCKET || 'media';
 const OUT = process.argv[2] || 'backup/storage';

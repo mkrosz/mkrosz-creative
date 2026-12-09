@@ -480,7 +480,7 @@ function renderGrid(projects) {
     .map((p, i) => `
       <button class="card reveal" type="button" data-id="${esc(p.id)}" style="--i:${i % 3};--vt:card-${i};--card-accent:${esc(p.accent_color || 'var(--accent)')}" aria-label="Abrir projeto ${esc(p.title)}">
         <div class="card__frame">
-          <img src="${esc(imgSrc(coverOf(p), p.title, p.accent_color, p.id))}" alt="" loading="lazy" decoding="async" ${projectPh(p)}>
+          <img src="${esc(imgSrc(coverOf(p), p.title, p.accent_color, p.id))}" alt="${esc(p.cover_alt || '')}" loading="lazy" decoding="async" ${projectPh(p)}>
           <span class="card__shine"></span>
           <span class="card__arrow" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span>
         </div>
@@ -760,7 +760,7 @@ function mediaHtml(m) {
   }
   // com capa (poster), a imagem aparece na hora enquanto o vídeo carrega
   if (kind === 'video') return `<video src="${esc(safeUrl(m.url))}"${m.poster ? ` poster="${esc(safeUrl(m.poster))}"` : ''} controls playsinline preload="auto"></video>`;
-  return `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.caption || '')}" decoding="async" ${current ? phAttrs(m.caption || current.title, current.accent_color, { seed: m.id || m.url }) : ''}>`;
+  return `<img src="${esc(safeUrl(m.url))}" alt="${esc(m.alt || m.caption || '')}" decoding="async" ${current ? phAttrs(m.caption || current.title, current.accent_color, { seed: m.id || m.url }) : ''}>`;
 }
 
 const mediaList = () => (current.media.length ? current.media : [{ type: 'image', url: coverOf(current) }]);
@@ -953,7 +953,8 @@ function openProject(p, { push = true } = {}) {
       <button class="pm__link pm__more" type="button" aria-expanded="false" aria-label="Mais ${extra.length} links">+${extra.length}</button>
       <div class="pm__more-panel" role="menu" hidden>${extra
         .map(({ l, pf, label, href }) => `<a role="menuitem" href="${href}" target="_blank" rel="noopener"><span class="pm__more-icon" style="--brand:${pf.color}">${platformIcon(l.platform, 16)}</span>${esc(l.label || pf.label)}</a>`)
-        .join('')}</div>` : '');
+        .join('')}</div>` : '') + `
+      <button class="pm__link pm__share" type="button" aria-label="Compartilhar o projeto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button>`;
   slot('pm-links').classList.toggle('has-more', extra.length > 0);
   // Título muito longo: fonte um pouco menor para caber inteiro
   slot('pm-title').classList.toggle('is-long', p.title.length > 60);
@@ -1181,7 +1182,37 @@ function bindStaticUI() {
     panel.hidden = !open;
     btn.setAttribute('aria-expanded', open);
   };
+  // Compartilhar: o link /p/<slug> mostra a imagem e o título do projeto no
+  // WhatsApp, LinkedIn… No celular abre o menu do sistema; no computador copia.
+  const shareProject = async (btn) => {
+    if (!current) return;
+    const slug = encodeURIComponent(current.slug || current.id);
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    const url = local ? `${location.origin}/#projeto/${slug}` : `${location.origin}/p/${slug}`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ title: current.title, url }); } catch { /* cancelado */ }
+      return;
+    }
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    } catch {
+      // navegador sem permissão para a área de transferência: jeito antigo
+      const ta = Object.assign(document.createElement('textarea'), { value: url, readOnly: true });
+      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      btn.after(ta);
+      ta.select();
+      try { copied = document.execCommand('copy'); } catch { /* sem cópia */ }
+      ta.remove();
+      btn.focus();
+    }
+    btn.setAttribute('aria-label', copied ? 'Link copiado!' : url);
+    setTimeout(() => btn.setAttribute('aria-label', 'Compartilhar o projeto'), 2200);
+  };
   modal.addEventListener('click', (e) => {
+    const share = e.target.closest('.pm__share');
+    if (share) shareProject(share);
     if (e.target.closest('.pm__more')) morePanel($('.pm__more-panel', modal).hidden);
     else if (!e.target.closest('.pm__more-panel')) morePanel(false);
   });

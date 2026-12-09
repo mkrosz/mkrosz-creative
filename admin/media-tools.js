@@ -249,3 +249,144 @@ export async function videoDialog(file, { count = '' } = {}) {
     dlg.showModal();
   });
 }
+
+// ---------------------------------------------------------------------
+//  Imagem para a IA e cor do projeto
+// ---------------------------------------------------------------------
+// Abre uma imagem (endereço do storage, blob: ou data:) pronta para o canvas
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // o storage do Supabase libera (CORS); sem isso o canvas fica "sujo"
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Não deu para abrir a imagem.'));
+    img.src = src.split('#')[0];
+  });
+}
+
+// Versão pequena (até 768 px, JPEG) para mandar à IA: rápida e dentro do limite
+export async function aiThumb(src, max = 768) {
+  const img = await loadImage(src);
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; // PNG transparente vira fundo branco no JPEG
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
+// Cor marcante da imagem (para o brilho do card): agrupa os pixels por matiz,
+// dá mais peso aos vivos e devolve a média do grupo mais forte, num tom que
+// aparece bem nos temas claro e escuro. null se a imagem for toda cinza.
+export async function colorFrom(src) {
+  const img = await loadImage(src);
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 64, 64);
+  const px = g.getImageData(0, 0, 64, 64).data;
+  const bins = Array.from({ length: 24 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const r = px[i] / 255, gr = px[i + 1] / 255, b = px[i + 2] / 255;
+    const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b), d = mx - mn;
+    const s = mx ? d / mx : 0;
+    if (s < 0.25 || mx < 0.2) continue; // cinzas, pretos e brancos não contam
+    let h = 0;
+    if (d) h = mx === r ? ((gr - b) / d) % 6 : mx === gr ? (b - r) / d + 2 : (r - gr) / d + 4;
+    const bin = bins[Math.floor((((h * 60) + 360) % 360) / 15)];
+    const w = s * s * mx; // vivo e claro pesa mais
+    bin.w += w; bin.r += px[i] * w; bin.g += px[i + 1] * w; bin.b += px[i + 2] * w;
+  }
+  // soma com os vizinhos: um degradê não se divide em dois grupos fracos
+  const score = bins.map((x, k) => x.w + 0.5 * (bins[(k + 23) % 24].w + bins[(k + 1) % 24].w));
+  const best = score.indexOf(Math.max(...score));
+  const top = bins[best];
+  if (top.w < 2) return null;
+  let [r, gr, b] = [top.r / top.w, top.g / top.w, top.b / top.w].map((v) => v / 255);
+  // ajusta para um tom legível: saturação e brilho num meio-termo
+  const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b);
+  const v = Math.min(0.96, Math.max(0.8, mx));
+  const s = Math.min(0.85, Math.max(0.55, mx ? (mx - mn) / mx : 0));
+  const scale = (x) => (mx === mn ? v : v * (1 - s * (mx - x) / (mx - mn)));
+  [r, gr, b] = [r, gr, b].map(scale);
+  return `#${[r, gr, b].map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// ---------------------------------------------------------------------
+//  Imagem de compartilhamento (1200×630): aparece quando o link do projeto
+//  é mandado no WhatsApp, LinkedIn, X… Capa à direita, nome do projeto em
+//  destaque e a cor do projeto no brilho. Gerada aqui (o navegador abre WebP).
+// ---------------------------------------------------------------------
+export async function shareCard({ title, site = '', cover = '', color = '' }) {
+  const W = 1200, H = 630;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const accent = /^#[0-9a-f]{6}$/i.test(color) ? color : '#2f7bff';
+  g.fillStyle = '#01040c';
+  g.fillRect(0, 0, W, H);
+
+  // capa ocupando a direita, recortada para preencher
+  if (cover) {
+    try {
+      const img = await loadImage(cover);
+      const bx = 430, bw = W - bx;
+      const k = Math.max(bw / img.naturalWidth, H / img.naturalHeight);
+      const w = img.naturalWidth * k, h = img.naturalHeight * k;
+      g.drawImage(img, bx + (bw - w) / 2, (H - h) / 2, w, h);
+    } catch { /* sem capa: fica só o fundo */ }
+  }
+  // degradê do fundo sobre a capa (o texto fica legível) + brilho na cor do projeto
+  const fade = g.createLinearGradient(380, 0, 900, 0);
+  fade.addColorStop(0, '#01040c');
+  fade.addColorStop(1, 'rgba(1,4,12,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(140, H - 40, 10, 140, H - 40, 520);
+  glow.addColorStop(0, `${accent}66`);
+  glow.addColorStop(1, `${accent}00`);
+  g.fillStyle = glow;
+  g.fillRect(0, 0, W, H);
+
+  const font = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, sans-serif';
+  // nome do site (pequeno, na cor do projeto)
+  g.fillStyle = accent;
+  g.font = `600 26px ${font}`;
+  g.textBaseline = 'top';
+  g.fillText((site || 'Portfólio').toUpperCase(), 72, 72);
+  // nome do projeto: até 3 linhas, diminui se for longo
+  g.fillStyle = '#ffffff';
+  let size = 76;
+  let lines = [];
+  const wrap = (text, max) => {
+    const words = text.split(/\s+/);
+    const out = [];
+    let line = '';
+    for (const w of words) {
+      const t = line ? `${line} ${w}` : w;
+      if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  for (; ; size -= 6) {
+    g.font = `700 ${size}px ${font}`;
+    lines = wrap(title || 'Projeto', 600);
+    if (lines.length <= 3 || size <= 40) break;
+  }
+  if (lines.length > 3) { lines = lines.slice(0, 3); lines[2] = `${lines[2].replace(/\s+\S*$/, '')}…`; }
+  const lh = size * 1.12;
+  const y0 = H - 90 - lines.length * lh;
+  lines.forEach((l, i) => g.fillText(l, 72, y0 + i * lh));
+  // traço na cor do projeto
+  g.fillStyle = accent;
+  g.fillRect(72, H - 70, 96, 6);
+
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
+  return new File([blob], 'compartilhar.jpg', { type: 'image/jpeg' });
+}
