@@ -20,7 +20,7 @@ export default async function handler(req, res) {
 
   const s = data.settings || {};
   const site = s.site_name || 'Portfólio';
-  const url = `${origin}/p/${encodeURIComponent(projectSlug(p))}`;
+  const url = `${origin}/p/${encodeURIComponent(projectSlug(p))}/`;
   const go = `${origin}/#projeto/${encodeURIComponent(projectSlug(p))}`;
   const title = `${p.title} — ${site}`;
   const description = p.short_description || s.hero_subtitle || '';

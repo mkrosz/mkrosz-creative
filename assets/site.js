@@ -1188,7 +1188,7 @@ function bindStaticUI() {
     if (!current) return;
     const slug = encodeURIComponent(current.slug || current.id);
     const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-    const url = local ? `${location.origin}/#projeto/${slug}` : `${location.origin}/p/${slug}`;
+    const url = local ? `${location.origin}/#projeto/${slug}` : `${location.origin}/p/${slug}/`;
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
       try { await navigator.share({ title: current.title, url }); } catch { /* cancelado */ }
       return;

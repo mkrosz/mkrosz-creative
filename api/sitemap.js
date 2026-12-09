@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   const newest = projects.map((p) => p.updated_at || p.created_at).filter(Boolean).sort().at(-1);
   const urls = [
     { loc: `${origin}/`, lastmod: day(newest || data?.settings?.updated_at), priority: '1.0' },
-    ...projects.map((p) => ({ loc: `${origin}/p/${encodeURIComponent(projectSlug(p))}`, lastmod: day(p.updated_at || p.created_at), priority: '0.8' })),
+    ...projects.map((p) => ({ loc: `${origin}/p/${encodeURIComponent(projectSlug(p))}/`, lastmod: day(p.updated_at || p.created_at), priority: '0.8' })),
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
