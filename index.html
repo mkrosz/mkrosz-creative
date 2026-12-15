@@ -153,15 +153,14 @@
             <div class="filter__list" data-slot="filters"></div>
           </div>
         </div>
+        <!-- Abas: com muitos projetos, o mosaico mostra 6 por vez -->
+        <div class="ptabs" data-slot="tabs" hidden></div>
       </div>
       <div class="active-tags" data-slot="active-tags"></div>
       <p class="results" aria-live="polite" data-slot="results"></p>
       <!-- Mosaico: o projeto mais recente em destaque grande, os outros em volta -->
       <div class="grid" data-slot="grid"></div>
-      <div class="more" data-slot="more" hidden>
-        <button class="btn btn--ghost more__btn" type="button" id="more-btn" aria-controls="projetos"></button>
-      </div>
-      <nav class="pager" data-slot="pager" aria-label="Páginas de projetos" hidden></nav>
+      <div class="more" data-slot="more" hidden></div>
       <div class="empty" data-slot="empty" hidden>
         <p class="empty__title">Nenhum projeto encontrado.</p>
         <p>Tente outro termo ou limpe os filtros.</p>

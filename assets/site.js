@@ -18,9 +18,8 @@ const finePointer = matchMedia('(pointer: fine)').matches;
 let DATA = null;
 let blackHole = null;
 // job: id de um emprego da Trajetória ("Ver N projetos" filtra pelos projetos feitos lá)
-const state = { q: '', tags: new Set(), page: 1, job: null, all: false };
-const PER_PAGE = Infinity; // sem páginas: o mosaico mostra 6 e "Ver todos" abre o resto
-const PREVIEW = 6;
+const state = { q: '', tags: new Set(), page: 1, job: null };
+const PER_TAB = 6; // projetos por aba do mosaico
 
 // Logo personalizada (Identidade no painel): troca o gato pelas imagens enviadas,
 // a do tema claro ou a do escuro conforme o tema (inclusive no hero). O ícone da
@@ -614,8 +613,8 @@ function cardTags(tags) {
 // emprego escolhido em "Ver N projetos" (some se o item sair da Trajetória)
 const jobFilter = () => (state.job ? DATA?.education.find((e) => String(e.id) === String(state.job)) || null : null);
 
-// Filtra (busca + tags + emprego) e pagina: 6 projetos por página.
-// Mudar busca/tags volta para a página 1; trocar de página mantém os filtros.
+// Filtra (busca + tags + emprego) e separa em abas de até 6 projetos.
+// Mudar busca/tags volta para a 1ª aba; trocar de aba mantém os filtros.
 function applyFilters(animate = true, { resetPage = true, paging = false } = {}) {
   if (!DATA) return;
   if (resetPage) state.page = 1;
@@ -629,29 +628,26 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     const okTag = state.tags.size === 0 || p.tags.some((t) => state.tags.has(t.slug));
     return okTag && (!q || q.split(/\s+/).every((term) => hay.includes(term)));
   });
-  const pages = Math.max(1, Math.ceil(matched.length / PER_PAGE));
-  state.page = Math.min(Math.max(1, state.page), pages);
-  const onPage = new Set(matched.slice((state.page - 1) * PER_PAGE, state.page * PER_PAGE));
-
-  // com busca ou filtro aparecem todos os encontrados; sem, os 6 primeiros (ou todos, se abriu)
-  const filtering = !!(q || state.tags.size || job);
-  const shown = filtering || state.all ? matched : matched.slice(0, PREVIEW);
+  const tabs = tabsOf(matched.length);
+  state.page = Math.min(Math.max(1, state.page), tabs.length);
+  const [from, to] = tabs[state.page - 1];
+  const shown = matched.slice(from, to);
   const order = new Map(shown.map((p, i) => [p, i]));
 
   const run = () => {
     DATA.projects.forEach((p) => {
       const card = $(`.card[data-id="${CSS.escape(p.id)}"]`);
       const i = order.get(p);
-      card.hidden = i === undefined || !onPage.has(p);
+      card.hidden = i === undefined;
       if (i === undefined) return;
-      card.dataset.shape = shapeOf(i, shown.length);
+      card.dataset.shape = shapeOf(i, shown.length, state.page);
       card.style.setProperty('--i', i % 3);
     });
-    renderMore(matched.length, filtering);
+    markAlone(shown.map((p) => $(`.card[data-id="${CSS.escape(p.id)}"]`)));
     fitCovers(); // os formatos dos cards mudaram: cada um pega a capa certa
     $$('[data-tag]', slot('filters')).forEach((b) => b.setAttribute('aria-pressed', state.tags.has(b.dataset.tag)));
     renderActiveTags();
-    renderPager(pages);
+    renderTabs(tabs, matched.length);
     slot('empty').hidden = matched.length > 0;
     slot('results').textContent = state.q || state.tags.size || job ? `${matched.length} de ${DATA.projects.length} projetos` : '';
   };
@@ -669,8 +665,8 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
   history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
 }
 
-// Troca de página: os cards atuais saem subindo, um a um, e os novos entram.
-// A página não rola e a grade mantém a altura, então nada sai do lugar.
+// Troca de aba: os cards atuais saem subindo, um a um, e os novos entram,
+// enquanto a grade vai suavemente até a nova altura.
 let swapTimer = 0;
 let swapRaf = 0;
 function pageSwap(run) {
@@ -702,15 +698,13 @@ function pageSwap(run) {
       c.animate([{ opacity: 0, transform: 'translateY(26px) scale(.95)' }, { opacity: 1, transform: 'none' }],
         { duration: 520, delay: i * 55, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
     });
-    // 4) ao mesmo tempo a grade vai suavemente até a nova altura, e a página
-    //    acompanha quadro a quadro: a paginação fica parada embaixo do mouse
-    const y0 = scrollY, t0 = performance.now(), DUR = 480;
+    // 4) ao mesmo tempo a grade vai suavemente até a nova altura
+    const t0 = performance.now(), DUR = 480;
     const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
     const step = (now) => {
       const k = Math.min(1, (now - t0) / DUR);
       const h = from + (to - from) * ease(k);
       grid.style.height = `${h}px`;
-      scrollTo({ top: y0 + (h - from), behavior: 'instant' });
       if (k < 1) swapRaf = requestAnimationFrame(step);
       else { grid.style.height = ''; grid.style.overflow = ''; grid.style.overflowClipMargin = ''; }
     };
@@ -719,75 +713,89 @@ function pageSwap(run) {
 }
 
 
-// Paginação: « Anterior · 1 2 3 · Próxima » (some quando tudo cabe em uma página)
-// Formato de cada card no mosaico, em blocos de 6: um grande (à esquerda no
-// 1º bloco, à direita no 2º…) com dois ao lado e três embaixo. Blocos
-// incompletos se rearranjam sem buraco e sempre nas mesmas divisões do
-// grande (8 + 4 colunas), para tudo ficar alinhado:
-//   5 → grande + 2 ao lado + um largo e um normal · 4 → grande + 2 + um de
-//   largura toda · 2 → um largo e um normal · 1 → largura toda
-function shapeOf(i, n) {
-  const block = Math.floor(i / 6), j = i % 6, k = Math.min(6, n - block * 6);
-  const mirror = block % 2 === 1;
-  const pair = (first) => (first === !mirror ? 'w' : 'b'); // largo do lado do grande
-  if (k === 1) return 'full';
-  if (k === 2) return pair(j === 0);
-  if (j === 0) return mirror ? 'xr' : 'xl';
-  if (j <= 2) return 'm';
-  if (k === 4) return 'full';
-  if (k === 5) return pair(j === 3);
-  return 'm';
+// Abas do mosaico: até 6 projetos cada. Nenhuma aba fica com 1 projeto só
+// (ele ficaria sozinho e enorme numa linha): sobrando 1, as duas últimas
+// abas se dividem em 4 + 3. 7 → 4 + 3 · 13 → 6 + 4 + 3 · 20 → 6 + 6 + 6 + 2.
+function tabsOf(n) {
+  const sizes = [];
+  for (let left = n; left > 0; left -= PER_TAB) sizes.push(Math.min(PER_TAB, left));
+  if (sizes.length > 1 && sizes.at(-1) === 1) sizes.splice(-2, 2, 4, 3);
+  if (!sizes.length) sizes.push(0);
+  let at = 0;
+  return sizes.map((k) => [at, (at += k)]);
 }
 
-// Botão embaixo do mosaico: "Ver todos os projetos (N)" / "Mostrar menos"
-function renderMore(total, filtering) {
-  const box = slot('more');
-  box.hidden = filtering || total <= PREVIEW;
-  if (box.hidden) return;
-  const btn = $('#more-btn');
-  btn.setAttribute('aria-expanded', state.all);
-  btn.innerHTML = state.all
-    ? `Mostrar menos<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
-    : `Ver todos os projetos <span class="more__count">${total}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
-}
-function toggleMore() {
-  const before = new Set($$('.card:not([hidden])', slot('grid')));
-  state.all = !state.all;
-  applyFilters(false, { resetPage: false });
-  if (state.all) {
-    // os que acabaram de aparecer entram em cascata
-    $$('.card:not([hidden])', slot('grid')).filter((c) => !before.has(c)).forEach((c, i) => {
-      c.classList.add('is-in');
-      if (!reduced) c.animate([{ opacity: 0, transform: 'translateY(28px) scale(.96)' }, { opacity: 1, transform: 'none' }],
-        { duration: 560, delay: i * 60, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
-    });
-  } else {
-    // fechou: se o começo do mosaico ficou acima da tela, volta até ele
-    const top = slot('grid').getBoundingClientRect().top;
-    if (top < 0) scrollBy({ top: top - 120, behavior: reduced ? 'auto' : 'smooth' });
-  }
+// Arranjos do mosaico: cada aba usa um diferente (o da aba 1, o da 2…, e
+// depois recomeça). Todos ficam nas mesmas divisões (8 + 4 colunas), para os
+// cards se alinharem, e nenhum deixa um card sozinho numa linha.
+//   xl/xr = grande à esquerda/direita (2 linhas) · m = normal
+//   w = largo · b = normal da altura do largo · solo = 1 projeto, centralizado
+const LAYOUTS = {
+  6: [
+    'xl m m m m m', // grande + 2 ao lado, 3 embaixo
+    'xl m m xr m m', // zigue-zague: grande à esquerda, depois à direita
+    'w b b w w b', // três linhas de largo + normal, alternando o lado
+    'm m m xr m m', // 3 em cima, grande embaixo à direita
+    'm m m m m m', // duas linhas de 3, todos iguais
+  ],
+  5: ['xl m m w b', 'w b xr m m', 'm m m b w', 'xr m m b w'],
+  4: ['w b b w', 'b w w b'],
+  3: ['xl m m', 'm m m', 'xr m m'],
+  2: ['w b', 'b w'],
+  1: ['solo'],
+};
+function shapeOf(i, n, page = 1) {
+  const list = LAYOUTS[n] || LAYOUTS[6];
+  return list[(page - 1) % list.length].split(' ')[i] || 'm';
 }
 
-function renderPager(pages) {
-  const nav = slot('pager');
-  nav.hidden = pages < 2;
-  if (pages < 2) { nav.innerHTML = ''; return; }
+// No tablet o mosaico tem 2 colunas: grande e largo ocupam a linha toda e os
+// outros ficam em pares. Se um card normal ficaria sem par, ele também
+// ocupa a linha toda (data-alone), para nunca sobrar um card sozinho e pequeno.
+function markAlone(cards) {
+  let run = [];
+  const close = () => { if (run.length % 2) run.at(-1).dataset.alone = ''; run = []; };
+  cards.forEach((c) => {
+    delete c.dataset.alone;
+    if (['xl', 'xr', 'w', 'solo'].includes(c.dataset.shape)) close(); else run.push(c);
+  });
+  close();
+}
+
+// Abas em cima do mosaico ("1 2 3", com quais projetos cada uma mostra) e,
+// embaixo, um botão para a próxima aba. Somem quando tudo cabe em uma.
+function renderTabs(tabs, total) {
+  const bar = slot('tabs');
+  const next = slot('more');
+  const many = tabs.length > 1;
+  bar.hidden = next.hidden = !many;
+  if (!many) { bar.innerHTML = ''; return; }
   const cur = state.page;
-  const arrow = (dir) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${dir < 0 ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'}"/></svg>`;
-  // Muitas páginas: mostra a primeira, a última e as vizinhas da atual
-  const nums = [];
-  for (let n = 1; n <= pages; n++) {
-    if (n === 1 || n === pages || Math.abs(n - cur) <= 1) nums.push(n);
-    else if (nums[nums.length - 1] !== '…') nums.push('…');
-  }
-  nav.innerHTML = `
-    <button class="pager__step" type="button" data-page="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>${arrow(-1)}<span>Anterior</span></button>
-    <div class="pager__nums">${nums
-      .map((n) => (n === '…'
-        ? '<span class="pager__gap" aria-hidden="true">…</span>'
-        : `<button class="pager__num" type="button" data-page="${n}" ${n === cur ? 'aria-current="page"' : ''} aria-label="Página ${n}">${n}</button>`))
-      .join('')}</div>
-    <button class="pager__step" type="button" data-page="${cur + 1}" ${cur === pages ? 'disabled' : ''}><span>Próxima</span>${arrow(1)}</button>`;
+  const range = ([a, b]) => (b - a > 1 ? `${a + 1}–${b}` : `${b}`);
+  bar.innerHTML = `<span class="ptabs__label" aria-hidden="true">Projetos ${range(tabs[cur - 1])} de ${total}</span>
+    <div class="ptabs__list" role="tablist" aria-label="Páginas de projetos">${tabs.map((t, k) => {
+      const on = k + 1 === cur;
+      return `<button class="ptabs__tab" type="button" role="tab" data-page="${k + 1}" aria-selected="${on}" tabindex="${on ? 0 : -1}" aria-controls="projetos" aria-label="Projetos ${range(t)} de ${total}">${k + 1}</button>`;
+    }).join('')}</div>`;
+  const last = cur === tabs.length;
+  next.innerHTML = last
+    ? `<button class="btn btn--ghost more__btn" type="button" data-page="1">Voltar aos primeiros<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>`
+    : `<button class="btn btn--ghost more__btn" type="button" data-page="${cur + 1}">Próximos projetos <span class="more__count">${range(tabs[cur])} de ${total}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
+}
+
+// Vai para uma aba. Do botão de baixo: sobe até as abas antes de trocar,
+// para os novos projetos aparecerem desde o começo.
+function goTab(page, fromBottom = false) {
+  if (page === state.page) return;
+  const swap = () => { state.page = page; applyFilters(true, { resetPage: false, paging: true }); };
+  const top = slot('tabs').getBoundingClientRect().top - 110;
+  if (!fromBottom || Math.abs(top) < 40) { swap(); return; }
+  scrollBy({ top, behavior: reduced ? 'auto' : 'smooth' });
+  if (reduced) { swap(); return; }
+  let done = false;
+  const go = () => { if (!done) { done = true; swap(); } };
+  addEventListener('scrollend', go, { once: true });
+  setTimeout(go, 900); // navegador sem scrollend
 }
 
 // ---------------------------------------------------------------------
@@ -1270,11 +1278,24 @@ function bindStaticUI() {
     applyFilters();
   });
   $('#filter-clear').addEventListener('click', () => { state.tags.clear(); applyFilters(); });
-  slot('pager').addEventListener('click', (e) => {
+  slot('tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-page]');
-    if (!b || b.disabled) return;
-    state.page = Number(b.dataset.page);
-    applyFilters(true, { resetPage: false, paging: true });
+    if (b) goTab(Number(b.dataset.page));
+  });
+  // setas do teclado andam entre as abas
+  slot('tabs').addEventListener('keydown', (e) => {
+    const tabsEls = $$('[role="tab"]', slot('tabs'));
+    const at = tabsEls.indexOf(document.activeElement);
+    if (at < 0) return;
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabsEls.length - 1 }[e.key];
+    if (to === undefined || !tabsEls[to]) return;
+    e.preventDefault();
+    goTab(to + 1);
+    requestAnimationFrame(() => $$('[role="tab"]', slot('tabs'))[to]?.focus());
+  });
+  slot('more').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-page]');
+    if (b) goTab(Number(b.dataset.page), true);
   });
   slot('active-tags').addEventListener('click', (e) => {
     const b = e.target.closest('[data-untag]');
@@ -1288,7 +1309,6 @@ function bindStaticUI() {
     $('#search').value = '';
     applyFilters();
   });
-  $('#more-btn').addEventListener('click', toggleMore);
 
   slot('grid').addEventListener('click', (e) => {
     const card = e.target.closest('.card');
