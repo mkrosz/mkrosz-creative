@@ -28,13 +28,44 @@ Dois sites que conversam com o mesmo banco no **Supabase**:
 
 ## Feito para ser leve
 
-- **HTML, CSS e JavaScript puros**: sem framework e sem build. O `node_modules` só existe para o script de instalação do banco (`npm run setup`); o site não usa nada dele.
-- O que carrega ao abrir o portfólio pesa **~70 KB comprimido** (código, estilos e ícones). O resto (destaque, habilidades, fundo do contato, easter eggs) só é baixado quando aparece na tela ou é ativado.
+- **HTML, CSS e JavaScript puros**: sem framework e sem build. As duas bibliotecas de animação (GSAP e Three.js, veja abaixo) ficam prontas em `assets/vendor/`, então o site não depende do `node_modules` nem de outro site para funcionar.
+- O que carrega ao abrir o portfólio pesa **~70 KB comprimido** (código, estilos e ícones). O GSAP (~57 KB) vem logo depois, quando o navegador fica livre, sem atrasar a primeira tela. O resto (destaque, habilidades, fundo do contato com o Three.js, easter eggs) só é baixado quando aparece na tela ou é ativado.
 - O site público **não carrega o SDK do Supabase**: faz **uma única requisição** (`get_portfolio()`) que devolve tudo em JSON.
 - **Cache local**: na segunda visita o conteúdo aparece na hora e é atualizado em segundo plano.
 - Animações em canvas param sozinhas fora da tela e com a aba oculta; os efeitos de rolagem só calculam o que está visível.
 - Imagens carregam só quando chegam perto da tela; vídeos do YouTube/Vimeo só quando você abre a mídia.
 - Respeita `prefers-reduced-motion`: com movimento reduzido, tudo fica estático e legível.
+
+## Animações: GSAP e Three.js
+
+O site usa duas bibliotecas, cada uma onde faz diferença. O resto dos efeitos continua em CSS e JavaScript puro, porque já era leve e não mudaria nada na tela.
+
+| Biblioteca | Onde | Como carrega |
+| --- | --- | --- |
+| **[GSAP 3](https://gsap.com)** (ScrollTrigger, Flip, SplitText) | troca de abas dos projetos, capa que voa do card até a janela do projeto, buraco negro do destaque ligado à rolagem, janela do certificado | depois da primeira tela, quando o navegador fica livre (`requestIdleCallback`) |
+| **[Three.js](https://threejs.org)** (só as peças usadas) | malha 3D do espaço-tempo no contato | só quando a pessoa chega perto do contato |
+
+- **Troca de abas:** os cards saem para o lado contrário da aba escolhida e os novos entram pelo outro lado. A grade muda de altura suavemente, sem esticar os cards.
+- **Abrir projeto:** uma cópia da capa sai do card e pousa no lugar da imagem na janela (e volta ao fechar, se o card ainda estiver na tela). Só usa `transform`, o que a placa de vídeo faz sem esforço. A primeira mídia e as miniaturas só carregam quando a capa pousa, para a animação não engasgar.
+- **Destaque:** o ScrollTrigger leva a rolagem para a variável `--p` (0 a 1), com meio segundo de suavidade. Todo o visual (título escrito pelo buraco, letras sugadas, projeto revelado) continua no CSS a partir dela. Saltos grandes (botão voltar, link direto) vão direto ao ponto, sem repetir a animação inteira.
+- **Certificado:** a janela cresce a partir do botão "Ver certificado".
+- **Contato em 3D:** a malha é uma superfície 3D de verdade; a profundidade do poço é calculada na placa de vídeo (vertex shader). O poço segue o mouse, a malha escorre para dentro e as estrelas descem em espiral; no tema claro vira o buraco branco. No celular usa menos linhas e estrelas. Sem WebGL, aparece o desenho 2D de antes (`spacetime.js`).
+- **O buraco negro do topo continua em canvas 2D:** é a primeira coisa da tela e os easter eggs dependem dele. Em Three.js ele teria o mesmo visual, mas obrigaria a baixar a biblioteca na abertura e derrubaria a nota de desempenho.
+- **Celular:** os projetos ficam numa faixa para arrastar de lado (encaixe em cada card, setas, contador e barra de progresso), todos juntos, sem abas.
+- Com **movimento reduzido**, nenhuma dessas animações roda: tudo abre e troca na hora.
+
+### Atualizar as bibliotecas
+
+As bibliotecas vêm do `npm` e são montadas num arquivo só cada, em `assets/vendor/`:
+
+```bash
+npm install          # baixa gsap, three e esbuild (só no seu computador)
+npm run vendor       # gera assets/vendor/gsap.js e assets/vendor/three.js
+```
+
+O que entra em cada arquivo está em `scripts/vendor/gsap.entry.js` e `scripts/vendor/three.entry.js`. Para usar outra peça do Three.js (ou outro plugin do GSAP), adicione-a lá e rode `npm run vendor` de novo. Para trocar de versão, mude a versão no `package.json`, rode `npm install` e `npm run vendor`. Suba os arquivos gerados junto: o site carrega deles.
+
+Licenças: GSAP pela [licença padrão gratuita](https://gsap.com/standard-license); Three.js pela [licença MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE).
 
 ## Estrutura
 
@@ -48,9 +79,11 @@ portfolio/
 │   ├── site.js           # renderização, filtros, modal, dock, cursor, órbita, gravidade
 │   ├── blackhole.js      # buraco negro/branco do hero, do login e do 404 (canvas 2D)
 │   ├── portal.js         # buraco do projeto destaque (carregado sob demanda)
-│   ├── spacetime.js      # malha do espaço-tempo no contato (carregado sob demanda)
+│   ├── spacetime3d.js    # malha do espaço-tempo no contato, em 3D com Three.js (sob demanda)
+│   ├── spacetime.js      # a mesma malha em canvas 2D, para quem não tem WebGL
 │   ├── skills.js         # habilidades em cards com ícone (carregado sob demanda)
-│   └── easter.js         # easter eggs (carregado só quando ativado)
+│   ├── easter.js         # easter eggs (carregado só quando ativado)
+│   └── vendor/           # GSAP e Three.js prontos para o site (gerados por npm run vendor)
 ├── admin/
 │   ├── index.html        # painel
 │   ├── admin.css
@@ -78,6 +111,7 @@ portfolio/
 ├── idv/                  # identidade visual + logos para baixar (idv/exportar/)
 ├── scripts/
 │   ├── setup-supabase.mjs  # instala o banco inteiro (npm run setup)
+│   ├── vendor.mjs          # monta o GSAP e o Three.js em assets/vendor/ (npm run vendor)
 │   ├── backup-storage.mjs  # baixa os arquivos do bucket (usado no backup)
 │   ├── notify.mjs          # manda uma notificação para o sino do painel
 │   ├── check-links.mjs     # confere os links do portfólio
