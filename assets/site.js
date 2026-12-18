@@ -1939,6 +1939,81 @@ function initScrollEffects() {
   addEventListener('resize', onScroll, { passive: true });
   setTimeout(update, 50);
   gsapLib().then(initFeatureScroll).catch(() => $('#destaque')?.classList.add('is-static'));
+  gsapLib().then(initSideScroll).catch(() => document.documentElement.classList.remove('has-hpin'));
+}
+
+// ---------------------------------------------------------------------
+//  Sobre → Trajetória de lado: as duas seções ficam lado a lado num trilho
+//  dentro de uma tela presa (.hpin, CSS). A rolagem primeiro desce o Sobre,
+//  depois desliza o trilho para a esquerda e então desce a Trajetória. Tudo
+//  em transform; as distâncias (em pixels de rolagem) vêm da altura das
+//  seções e são refeitas quando elas mudam de tamanho.
+// ---------------------------------------------------------------------
+let sideST = null;
+function initSideScroll({ gsap, ScrollTrigger }) {
+  const pin = $('#hpin');
+  if (!pin || reduced || sideST !== null) return;
+  sideST = false;
+  gsap.registerPlugin(ScrollTrigger);
+  const stage = $('.hpin__stage', pin);
+  const track = $('.hpin__track', pin);
+  const about = $('#sobre'), journey = $('#trajetoria');
+  const aboutBody = $('.about__body', about);
+  // foto ao lado do texto (telas largas): a foto fica parada e só o texto sobe
+  const sideBySide = matchMedia('(min-width: 861px)');
+  document.documentElement.classList.add('has-hpin');
+  const d = { a: 0, s: 0, j: 0 };
+  let tl = null;
+
+  const build = () => {
+    tl?.scrollTrigger?.kill();
+    tl?.kill();
+    gsap.set([about, aboutBody, journey], { y: 0 });
+    const aboutMove = sideBySide.matches ? aboutBody : about;
+    gsap.set(track, { xPercent: 0 });
+    const vh = stage.clientHeight;
+    d.a = Math.max(0, about.offsetHeight - vh);   // quanto o Sobre ainda desce
+    d.j = Math.max(0, journey.offsetHeight - vh); // quanto a Trajetória desce
+    d.s = Math.max(innerWidth, vh) * 1.1;         // rolagem gasta no deslize
+    pin.style.setProperty('--hpin-h', `${vh + d.a + d.s + d.j}px`);
+    tl = gsap.timeline({
+      defaults: { ease: 'none' },
+      scrollTrigger: { trigger: pin, start: 'top top', end: 'bottom bottom', scrub: 0.4 },
+    });
+    tl.to(aboutMove, { y: -d.a, duration: d.a || 0.001 }, 0)
+      .to(track, { xPercent: -50, duration: d.s, ease: 'power1.inOut' }, d.a)
+      .to(journey, { y: -d.j, duration: d.j || 0.001 }, d.a + d.s);
+    sideST = tl.scrollTrigger;
+    ScrollTrigger.refresh();
+  };
+  build();
+
+  // o conteúdo muda de tamanho (dados, fotos, largura da tela): refaz as contas
+  const sizes = new Map();
+  let rt = 0;
+  const ro = new ResizeObserver((entries) => {
+    let changed = false;
+    entries.forEach((en) => {
+      const h = Math.round(en.contentRect.height);
+      if (sizes.get(en.target) !== h) { sizes.set(en.target, h); changed = true; }
+    });
+    if (changed) { clearTimeout(rt); rt = setTimeout(build, 200); }
+  });
+  ro.observe(about);
+  ro.observe(journey);
+  new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(build, 200); }).observe(stage);
+  sideBySide.addEventListener('change', () => { clearTimeout(rt); rt = setTimeout(build, 200); });
+
+  // links para #sobre / #trajetoria: vão ao ponto da rolagem em que cada uma aparece
+  const spot = (hash) => sideST.start + (hash === '#trajetoria' ? d.a + d.s : 0);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href="#sobre"], a[href="#trajetoria"]');
+    if (!a || !sideST) return;
+    e.preventDefault();
+    history.replaceState(null, '', a.hash);
+    scrollTo({ top: spot(a.hash), behavior: 'smooth' });
+  });
+  if (location.hash === '#trajetoria' || location.hash === '#sobre') scrollTo({ top: spot(location.hash), behavior: 'instant' });
 }
 
 // ---------------------------------------------------------------------

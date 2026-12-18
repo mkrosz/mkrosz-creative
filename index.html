@@ -183,6 +183,13 @@
       </div>
     </section>
 
+    <!-- SOBRE → TRAJETÓRIA: com o GSAP (site.js: initSideScroll) a tela fica
+         presa e a rolagem passa de lado, do Sobre para a Trajetória. Sem ele,
+         estas camadas não fazem nada e uma seção vem depois da outra. -->
+    <div class="hpin" id="hpin">
+    <div class="hpin__stage">
+    <div class="hpin__track">
+    <div class="hpin__panel">
     <!-- SOBRE -->
     <section class="section about" id="sobre" aria-labelledby="about-title">
       <div class="about__grid">
@@ -197,6 +204,8 @@
       </div>
     </section>
 
+    </div>
+    <div class="hpin__panel">
     <!-- ESTUDOS / TRAJETÓRIA -->
     <section class="section journey" id="trajetoria" aria-labelledby="journey-title">
       <header class="section__head reveal">
@@ -220,6 +229,10 @@
         </div>
       </div>
     </section>
+    </div>
+    </div>
+    </div>
+    </div>
   </main>
 
   <!-- FOOTER -->

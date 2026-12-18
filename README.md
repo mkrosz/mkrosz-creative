@@ -42,7 +42,7 @@ O site usa duas bibliotecas, cada uma onde faz diferença. O resto dos efeitos c
 
 | Biblioteca | Onde | Como carrega |
 | --- | --- | --- |
-| **[GSAP 3](https://gsap.com)** (ScrollTrigger, Flip, SplitText) | troca de abas dos projetos, capa que voa do card até a janela do projeto, projeto destaque inteiro ligado à rolagem, janela do certificado | depois da primeira tela, quando o navegador fica livre (`requestIdleCallback`) |
+| **[GSAP 3](https://gsap.com)** (ScrollTrigger, Flip, SplitText) | troca de abas dos projetos, capa que voa do card até a janela do projeto, projeto destaque inteiro ligado à rolagem, passagem de lado do Sobre para a Trajetória, janela do certificado | depois da primeira tela, quando o navegador fica livre (`requestIdleCallback`) |
 | **[Three.js](https://threejs.org)** (só as peças usadas) | malha 3D do espaço-tempo no contato | só quando a pessoa chega perto do contato |
 
 - **Troca de abas:** os cards saem para o lado contrário da aba escolhida e os novos entram pelo outro lado. A grade muda de altura suavemente, sem esticar os cards.
@@ -55,6 +55,7 @@ O site usa duas bibliotecas, cada uma onde faz diferença. O resto dos efeitos c
 
   Saltos grandes (botão voltar, link direto) vão direto ao ponto, sem repetir a animação inteira. Com movimento reduzido, ou sem GSAP, aparece direto a capa aberta com os textos.
 - **Certificado:** a janela cresce a partir do botão "Ver certificado".
+- **Sobre → Trajetória de lado:** a tela fica presa e as duas seções ficam lado a lado num trilho. A rolagem primeiro sobe o texto do Sobre (no computador a foto fica parada), depois desliza para a Trajetória e então a desce. Os links da dock para as duas vão direto ao ponto certo. Com movimento reduzido, elas ficam uma embaixo da outra.
 - **Contato em 3D:** a malha é uma superfície 3D de verdade; a profundidade do poço é calculada na placa de vídeo (vertex shader). O poço segue o mouse, a malha escorre para dentro e as estrelas descem em espiral; no tema claro vira o buraco branco. No celular usa menos linhas e estrelas. Sem WebGL, aparece o desenho 2D de antes (`spacetime.js`).
 - **O buraco negro do topo continua em canvas 2D:** é a primeira coisa da tela e os easter eggs dependem dele. Para descer até o destaque, o canvas dele vira uma camada fixa atrás da página, e por isso a faixa de habilidades fica depois do destaque. Em Three.js ele teria o mesmo visual, mas obrigaria a baixar a biblioteca na abertura e derrubaria a nota de desempenho.
 - **Celular:** os projetos ficam numa faixa para arrastar de lado (encaixe em cada card, setas, contador e barra de progresso), todos juntos, sem abas.

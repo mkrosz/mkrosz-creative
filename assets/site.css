@@ -1081,4 +1081,19 @@ body:not(.is-ready) .hero__logo { opacity: 0; transform: scale(.6); }
 /* menos espaço entre Projetos → Sobre mim → Trajetória */
 .section.projects { padding-bottom: clamp(48px, 6vw, 80px); }
 .section.about { padding-block: clamp(48px, 6vw, 80px); }
+
+/* SOBRE → TRAJETÓRIA de lado (site.js: initSideScroll põe .has-hpin).
+   A tela fica presa (sticky) e as duas seções ficam lado a lado num trilho:
+   a rolagem primeiro desce o Sobre, depois desliza o trilho para a esquerda
+   e então desce a Trajetória. A altura do .hpin (a distância de rolagem)
+   vem do JS, pelo tamanho das duas seções. */
+.has-hpin .hpin { position: relative; height: var(--hpin-h, auto); }
+.has-hpin .hpin__stage { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.has-hpin .hpin__track { display: flex; width: 200%; height: 100%; will-change: transform; }
+.has-hpin .hpin__panel { flex: 0 0 50%; height: 100%; overflow: hidden; }
+.has-hpin .hpin__panel > .section { will-change: transform; }
+/* telas largas: a foto do Sobre fica parada e só o texto sobe (o JS move o
+   .about__body); no celular a foto está em cima e sobe junto com o texto */
+.has-hpin .about__photo { position: relative; top: 0; }
+.has-hpin .about__body { will-change: transform; }
 .section.journey { padding-top: clamp(48px, 6vw, 80px); }
