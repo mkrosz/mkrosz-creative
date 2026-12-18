@@ -407,20 +407,36 @@ const COVER_RATIOS = { '1x1': 1, '16x9': 16 / 9, '21x9': 21 / 9 };
 function coverSet(p) {
   const set = [];
   const main = coverOf(p);
-  if (main) set.push([4 / 3, main]);
+  if (main) set.push([0, main]); // 0 = formato medido na própria imagem (ver mainRatio)
   Object.entries(p.cover_variants || {}).forEach(([k, url]) => { if (COVER_RATIOS[k] && url) set.push([COVER_RATIOS[k], url]); });
   return set;
 }
 // Em cada card visível do mosaico, usa a capa cujo formato mais se aproxima do
 // formato da moldura (comparando em escala de proporção: 2:1 fica mais perto
-// de 21:9 do que de 4:3). Roda ao montar, ao filtrar e quando o tamanho muda.
+// de 16:9 do que de 4:3). Roda ao montar, ao filtrar e quando o tamanho muda.
+// A capa principal pode ter qualquer formato (16:9, 16:10…): o site mede a
+// própria imagem. Até ela carregar, conta como 4:3; ao carregar, escolhe de novo.
+const coverRatios = new Map();
+function mainRatio(url) {
+  if (coverRatios.has(url)) return coverRatios.get(url) || 4 / 3;
+  coverRatios.set(url, 0);
+  const probe = new Image();
+  probe.onload = () => {
+    if (!probe.naturalWidth || !probe.naturalHeight) return;
+    coverRatios.set(url, probe.naturalWidth / probe.naturalHeight);
+    requestAnimationFrame(fitCovers);
+  };
+  probe.src = safeUrl(url);
+  return 4 / 3;
+}
 function fitCovers() {
   $$('.grid .card:not([hidden]) img[data-covers]').forEach((img) => {
     const box = img.parentElement.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const ratio = box.width / box.height;
     let best = null, dist = Infinity;
-    for (const [r, url] of JSON.parse(img.dataset.covers)) {
+    for (const [r0, url] of JSON.parse(img.dataset.covers)) {
+      const r = r0 || mainRatio(url);
       const d = Math.abs(Math.log(ratio / r));
       if (d < dist) { dist = d; best = url; }
     }
