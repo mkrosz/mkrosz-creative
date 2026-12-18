@@ -1885,6 +1885,7 @@ function initScrollEffects() {
     // lê a posição de todos antes de escrever --p em qualquer um
     const rects = [...visible].map((el) => [el, el.getBoundingClientRect()]);
     rects.forEach(([el, r]) => {
+      if (el.dataset.scroll === 'feature' && featureST) return; // o GSAP cuida dele
       const p = progress[el.dataset.scroll](r, vh);
       if (el.dataset.scroll === 'feature') smoothTo(el, p);
       else el.style.setProperty('--p', p.toFixed(4));
@@ -1916,6 +1917,7 @@ function initScrollEffects() {
   // Ao entrar OU sair da tela, recalcula: saltos (âncoras da dock, voltar no navegador)
   // não disparam vários eventos de scroll, e o elemento ficaria preso no meio do efeito.
   const set = (el) => {
+    if (el.dataset.scroll === 'feature' && featureST) return;
     const p = progress[el.dataset.scroll](el.getBoundingClientRect(), innerHeight);
     el.style.setProperty('--p', p.toFixed(4));
     // saltos (âncora da dock) para depois do destaque: deixa os textos já à mostra
@@ -1936,6 +1938,43 @@ function initScrollEffects() {
   addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', onScroll, { passive: true });
   setTimeout(update, 50);
+  gsapLib().then(initFeatureScroll).catch(() => {});
+}
+
+// Destaque com ScrollTrigger: --p vai de 0 (a seção entra embaixo da tela) a 1
+// (fim da parte fixa) seguindo a rolagem, com "scrub" de meio segundo (a roda
+// do mouse anda aos saltos; assim desliza como um vídeo). Todo o visual
+// continua no CSS a partir de --p. Saltos grandes (âncoras da dock, voltar no
+// navegador) vão direto ao ponto, sem passar pela animação inteira.
+let featureST = null;
+function initFeatureScroll({ gsap, ScrollTrigger }) {
+  const el = $('.feature[data-scroll="feature"]');
+  if (!el || featureST || reduced) return;
+  gsap.registerPlugin(ScrollTrigger);
+  const state = { p: parseFloat(el.style.getPropertyValue('--p')) || 0 };
+  const apply = () => {
+    el.style.setProperty('--p', state.p.toFixed(4));
+    // textos entram quando o destaque abriu; saem assim que volta para a animação
+    if (state.p > 0.83) el.classList.add('is-revealed');
+    else if (state.p < 0.78) el.classList.remove('is-revealed');
+  };
+  let last = null;
+  const tween = gsap.fromTo(state, { p: 0 }, {
+    p: 1, ease: 'none', onUpdate: apply,
+    scrollTrigger: {
+      trigger: el, start: 'top bottom', end: 'bottom bottom', scrub: 0.5,
+      onUpdate: (self) => {
+        // andou mais de ~meia tela de uma vez: foi um salto. O "scrub" é
+        // recriado depois deste aviso, então pula para o fim no quadro seguinte.
+        const jump = last !== null && Math.abs(self.progress - last) * (self.end - self.start) > innerHeight * 0.6;
+        last = self.progress;
+        if (jump) requestAnimationFrame(() => self.getTween()?.progress(1));
+      },
+    },
+  });
+  featureST = tween.scrollTrigger;
+  // a seção pode ter mudado de altura (destaque carregado depois)
+  requestAnimationFrame(() => ScrollTrigger.refresh());
 }
 
 // Cursor: o ponto acompanha o mouse na hora; o anel vem atrás com mola,
