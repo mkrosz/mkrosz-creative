@@ -96,6 +96,7 @@ function render(data) {
 
   observeReveals();
   initScrollEffects();
+  (window.requestIdleCallback || setTimeout)(() => gsapLib().catch(() => {}), { timeout: 2500 });
   openFromHash();
   movePill();
   // setTimeout (e não rAF): abas abertas em segundo plano também mostram o conteúdo.
@@ -671,7 +672,7 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     slot('empty').hidden = matched.length > 0;
     slot('results').textContent = state.q || state.tags.size || job ? `${matched.length} de ${DATA.projects.length} projetos` : '';
   };
-  if (paging && !reduced) pageSwap(run);
+  if (paging && !reduced) pageSwap(run, state.swapDir || 1);
   // Filtrar rápido pula a transição anterior — isso é esperado, não é erro.
   else if (animate && document.startViewTransition && !reduced) document.startViewTransition(run).ready.catch(() => {});
   else run();
@@ -685,53 +686,152 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
   history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
 }
 
-// Troca de aba: os cards atuais saem subindo, um a um, e os novos entram,
-// enquanto a grade vai suavemente até a nova altura.
-let swapTimer = 0;
-let swapRaf = 0;
-function pageSwap(run) {
+// ---------------------------------------------------------------------
+//  GSAP: carregado depois que a página abre (não atrasa a primeira tela).
+//  GS fica com { gsap, ScrollTrigger, Flip, SplitText } quando estiver pronto.
+// ---------------------------------------------------------------------
+let GS = null;
+let gsapP = null;
+const gsapLib = () => (gsapP ??= import('./vendor/gsap.js').then((m) => (GS = m)));
+
+// Troca de aba: os cards atuais saem para o lado contrário de onde a aba vai
+// (aba seguinte → saem pela esquerda), um a um, e os novos entram pelo outro
+// lado com um leve giro 3D. A grade vai suavemente até a nova altura.
+let swapTl = null;
+async function pageSwap(run, dir = 1) {
   const grid = slot('grid');
-  clearTimeout(swapTimer);
-  cancelAnimationFrame(swapRaf);
-  grid.style.height = '';
-  grid.style.overflow = '';
-  // 1) os cards atuais saem subindo, um a um
+  let lib;
+  try { lib = GS || await gsapLib(); } catch { run(); return; }
+  const { gsap } = lib;
+  // trocou de novo no meio: termina a troca anterior na hora
+  swapTl?.progress(1).kill();
+  gsap.killTweensOf(grid);
+  gsap.set(grid, { clearProps: 'height,overflow,alignContent' });
+  const old = $$('.card', grid);
+  gsap.killTweensOf(old);
+  gsap.set(old, { clearProps: 'opacity,transform,transition' });
   const out = $$('.card:not([hidden])', grid);
-  out.forEach((c, i) => {
-    c.getAnimations().forEach((a) => a.cancel());
-    c.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-18px) scale(.95)' }],
-      { duration: 220, delay: i * 35, easing: 'cubic-bezier(.55,0,1,.45)', fill: 'forwards' });
+  // a transição de entrada (.reveal) do CSS atrasaria cada quadro do GSAP
+  gsap.set(out, { transition: 'none' });
+  swapTl = gsap.timeline();
+  swapTl.to(out, {
+    opacity: 0, x: -40 * dir, scale: 0.96, force3D: true,
+    duration: 0.24, ease: 'power2.in', stagger: 0.03,
   });
-  swapTimer = setTimeout(() => {
-    out.forEach((c) => c.getAnimations().forEach((a) => a.cancel()));
-    // 2) troca os cards e mede a nova altura da grade (sem pintar nada no meio)
+  swapTl.add(() => {
     const from = grid.offsetHeight;
+    gsap.set(out, { clearProps: 'opacity,transform,transition' });
     run();
     const to = grid.offsetHeight;
-    grid.style.height = `${from}px`;
-    // enquanto a altura muda, o que passa da grade fica escondido (efeito "cortina")
-    grid.style.overflow = 'clip';
-    grid.style.overflowClipMargin = '40px';
-    // 3) os novos entram, um a um
-    $$('.card:not([hidden])', grid).forEach((c, i) => {
-      c.classList.add('is-in');
-      c.animate([{ opacity: 0, transform: 'translateY(26px) scale(.95)' }, { opacity: 1, transform: 'none' }],
-        { duration: 520, delay: i * 55, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
+    const cards = $$('.card:not([hidden])', grid);
+    cards.forEach((c) => c.classList.add('is-in'));
+    gsap.set(cards, { transition: 'none' });
+    // altura fixa durante a troca; align-content: start impede a grade de
+    // esticar as linhas (e os cards) para preencher a altura antiga
+    gsap.fromTo(grid, { height: from, overflow: 'clip', alignContent: 'start' }, {
+      height: to, duration: 0.45, ease: 'power2.inOut', clearProps: 'height,overflow,alignContent',
     });
-    // 4) ao mesmo tempo a grade vai suavemente até a nova altura
-    const t0 = performance.now(), DUR = 480;
-    const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
-    const step = (now) => {
-      const k = Math.min(1, (now - t0) / DUR);
-      const h = from + (to - from) * ease(k);
-      grid.style.height = `${h}px`;
-      if (k < 1) swapRaf = requestAnimationFrame(step);
-      else { grid.style.height = ''; grid.style.overflow = ''; grid.style.overflowClipMargin = ''; }
-    };
-    swapRaf = requestAnimationFrame(step);
-  }, 220 + out.length * 35);
+    gsap.from(cards, {
+      opacity: 0, x: 56 * dir, scale: 0.96, force3D: true,
+      duration: 0.6, ease: 'power3.out', stagger: 0.05, clearProps: 'opacity,transform,transition',
+    });
+  });
 }
 
+// ---------------------------------------------------------------------
+//  Abrir projeto: a capa "voa" do card até o palco da janela (e volta ao
+//  fechar, se o card ainda estiver na tela). Uma cópia da imagem faz o
+//  caminho por cima de tudo; o card e o palco ficam escondidos enquanto isso.
+// ---------------------------------------------------------------------
+let flyCard = null;
+// A cópia já nasce do tamanho do palco e a imagem é desenhada uma vez só: a
+// animação mexe apenas em transform (a placa de vídeo move a camada pronta).
+// A caixa muda de proporção (escala diferente em x e y) e a imagem dentro
+// compensa, para nunca parecer esticada.
+function flyCover(fromEl, toEl, src, { back = false, toRect = null } = {}) {
+  if (!GS || reduced || !src) return null;
+  const { gsap } = GS;
+  const card = back ? (toRect || toEl.getBoundingClientRect()) : fromEl.getBoundingClientRect();
+  const big = back ? fromEl.getBoundingClientRect() : (toRect || toEl.getBoundingClientRect());
+  if (!card.width || !big.width) return null;
+  const radius = (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  const cardR = radius(back ? toEl : fromEl), bigR = radius(back ? fromEl : toEl);
+  const ghost = document.createElement('div');
+  ghost.className = 'fly-cover';
+  const pic = new Image(); // já está no cache do card
+  pic.alt = '';
+  pic.src = src;
+  ghost.append(pic);
+  Object.assign(ghost.style, { left: `${big.left}px`, top: `${big.top}px`, width: `${big.width}px`, height: `${big.height}px` });
+  document.body.append(ghost);
+  const dx = card.left + card.width / 2 - (big.left + big.width / 2);
+  const dy = card.top + card.height / 2 - (big.top + big.height / 2);
+  const sx0 = card.width / big.width, sy0 = card.height / big.height;
+  const setBox = gsap.quickSetter(ghost, 'css');
+  const setPic = gsap.quickSetter(pic, 'css');
+  // t = 0 no card, 1 no palco
+  const paint = (t) => {
+    const sx = sx0 + (1 - sx0) * t, sy = sy0 + (1 - sy0) * t;
+    const k = Math.max(sx, sy); // a imagem cobre a caixa sem deformar
+    const r = cardR + (bigR - cardR) * t;
+    setBox({ x: dx * (1 - t), y: dy * (1 - t), scaleX: sx, scaleY: sy, force3D: true, borderRadius: `${r / sx}px / ${r / sy}px` });
+    setPic({ scaleX: k / sx, scaleY: k / sy, force3D: true });
+  };
+  const st = { t: back ? 1 : 0 };
+  paint(st.t);
+  const tween = gsap.to(st, {
+    t: back ? 0 : 1, duration: back ? 0.5 : 0.6, ease: 'power3.inOut', paused: true,
+    onUpdate: () => paint(st.t),
+    onComplete: () => gsap.to(ghost, { opacity: 0, duration: 0.2, onComplete: () => ghost.remove() }),
+  });
+  // começa depois que a janela foi montada e a imagem decodificada (dois
+  // quadros): assim o primeiro quadro pesado não vira um salto na animação
+  const frame2 = new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  Promise.all([pic.decode().catch(() => {}), frame2]).then(() => tween.play());
+  return tween;
+}
+function flyOpen(card) {
+  const frame = card?.querySelector('.card__frame');
+  const img = frame?.querySelector('img');
+  const stage = $('.pm__stage', modal);
+  // onde o palco vai ficar (a janela ainda está entrando, um pouco menor)
+  const panel = $('.modal__panel', modal);
+  panel.style.transition = 'none';
+  panel.style.transform = 'none';
+  const toRect = stage.getBoundingClientRect();
+  panel.style.transform = '';
+  void panel.offsetWidth; // volta ao começo da entrada antes de religar a transição
+  panel.style.transition = '';
+  const tween = frame && flyCover(frame, stage, img.currentSrc || img.src, { toRect });
+  if (!tween) { flyCard = null; return; }
+  flyCard = card;
+  const { gsap } = GS;
+  gsap.set(stage, { opacity: 0 });
+  gsap.set(frame, { opacity: 0 });
+  tween.eventCallback('onComplete', () => {
+    gsap.to(stage, { opacity: 1, duration: 0.3, clearProps: 'opacity' });
+    gsap.set(frame, { clearProps: 'opacity' });
+    const ghost = $('.fly-cover');
+    if (ghost) gsap.to(ghost, { opacity: 0, duration: 0.3, onComplete: () => ghost.remove() });
+  });
+}
+function flyClose() {
+  const card = flyCard;
+  flyCard = null;
+  if (!card || card.hidden || !GS) return;
+  const frame = card.querySelector('.card__frame');
+  const r = frame.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return; // o card saiu da tela: só fecha
+  const img = frame.querySelector('img');
+  const { gsap } = GS;
+  gsap.set(frame, { opacity: 0 });
+  const tween = flyCover($('.pm__stage', modal), frame, img.currentSrc || img.src, { back: true });
+  if (!tween) { gsap.set(frame, { clearProps: 'opacity' }); return; }
+  tween.eventCallback('onComplete', () => {
+    gsap.set(frame, { clearProps: 'opacity' });
+    $('.fly-cover')?.remove();
+  });
+}
 
 // Abas do mosaico: tabsOf (projectTabs em shared/api.js), até 6 projetos cada.
 
@@ -888,7 +988,7 @@ function initSwipe() {
 // para os novos projetos aparecerem desde o começo.
 function goTab(page, fromBottom = false) {
   if (page === state.page) return;
-  const swap = () => { state.page = page; applyFilters(true, { resetPage: false, paging: true }); };
+  const swap = () => { state.swapDir = Math.sign(page - state.page) || 1; state.page = page; applyFilters(true, { resetPage: false, paging: true }); };
   const top = slot('tabs').getBoundingClientRect().top - 110;
   if (!fromBottom || Math.abs(top) < 40) { swap(); return; }
   scrollBy({ top, behavior: reduced ? 'auto' : 'smooth' });
@@ -1204,7 +1304,7 @@ function thumbFor(m, p) {
   return `<img src="${esc(imgSrc(img, '', p.accent_color, m.id || m.url))}" alt="" loading="lazy" ${phAttrs('', p.accent_color, { seed: m.id || m.url })}><span class="play">▶</span>`;
 }
 
-function openProject(p, { push = true } = {}) {
+function openProject(p, { push = true, fly = false } = {}) {
   current = p;
   trackOnce('projeto', p.id);
   lastFocus = document.activeElement;
@@ -1232,15 +1332,26 @@ function openProject(p, { push = true } = {}) {
   slot('pm-links').classList.toggle('has-more', extra.length > 0);
   // Título muito longo: fonte um pouco menor para caber inteiro
   slot('pm-title').classList.toggle('is-long', p.title.length > 60);
-  slot('pm-thumbs').innerHTML = p.media.length > 1
+  const thumbs = p.media.length > 1
     ? p.media.map((m, i) => `<button type="button" data-media="${i}" aria-label="Mídia ${i + 1}">${thumbFor(m, p)}</button>`).join('')
     : '';
+  slot('pm-thumbs').innerHTML = fly && GS && !reduced ? '' : thumbs;
   slot('pm-viewer').innerHTML = '';
   slot('pm-desc').scrollTop = 0;
   clearTimeout(resumeTimer);
   autoplay = !reduced;
   mediaIndex = 0;
-  showMedia(0);
+  // vindo do card com a capa voando: a mídia (site, vídeo) só começa a
+  // carregar quando a capa pousa, para a animação não engasgar
+  clearTimeout(modal.mediaTimer);
+  if (fly && GS && !reduced) {
+    modal.mediaTimer = setTimeout(() => {
+      if (current !== p) return;
+      slot('pm-thumbs').innerHTML = thumbs;
+      showMedia(0);
+    }, 640);
+  }
+  else showMedia(0);
 
   clearTimeout(modal.hideTimer);
   modal.hidden = false;
@@ -1256,6 +1367,7 @@ function closeModal(el = modal) {
     stopAutoplay();
     exitExpand();
   }
+  if (el === modal) { clearTimeout(modal.mediaTimer); flyClose(); }
   el.classList.remove('is-open');
   document.documentElement.style.overflow = '';
   // Guarda o timer: se o modal for reaberto antes de terminar de fechar,
@@ -1414,7 +1526,7 @@ function bindStaticUI() {
 
   slot('grid').addEventListener('click', (e) => {
     const card = e.target.closest('.card');
-    if (card) openProject(DATA.projects.find((p) => p.id === card.dataset.id));
+    if (card) { openProject(DATA.projects.find((p) => p.id === card.dataset.id), { fly: true }); flyOpen(card); }
   });
 
   document.addEventListener('click', (e) => {

@@ -774,6 +774,9 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 
 /* ---------- MODAL DO PROJETO ---------- */
 /* Abrir e fechar rápidos: abre em ~0,25s e fecha em ~0,15s (o hide do JS acompanha: MODAL_CLOSE_MS) */
+/* cópia da capa que voa do card até a janela do projeto (site.js: flyCover) */
+.fly-cover { position: fixed; z-index: 1000; pointer-events: none; overflow: hidden; background: #000; transform-origin: 50% 50%; will-change: transform; }
+.fly-cover img { display: block; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 50%; will-change: transform; }
 .modal .modal__backdrop { opacity: 0; transition: opacity .15s ease-out; }
 .modal .modal__panel { opacity: 0; transform: translateY(12px) scale(.985); transition: opacity .15s ease-out, transform .15s ease-out; }
 .modal.is-open .modal__backdrop { opacity: 1; transition-duration: .2s; }
