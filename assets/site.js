@@ -1423,8 +1423,28 @@ function openCert(id) {
   clearTimeout(cm.hideTimer);
   cm.hidden = false;
   document.documentElement.style.overflow = 'hidden';
-  setTimeout(() => cm.classList.add('is-open'), 10);
+  const from = lastFocus?.closest?.('[data-cert]');
+  if (from && GS && !reduced) growFrom($('.modal__panel', cm), from, () => cm.classList.add('is-open'));
+  else setTimeout(() => cm.classList.add('is-open'), 10);
   $('.pm__close', cm).focus();
+}
+
+// A janela cresce a partir do botão que a abriu (o certificado sai do
+// "Ver certificado"). Só transform e opacidade.
+function growFrom(panel, btn, open) {
+  const { gsap } = GS;
+  const b = btn.getBoundingClientRect();
+  panel.style.transition = 'none';
+  panel.style.transform = 'none';
+  const r = panel.getBoundingClientRect();
+  open(); // fundo escurece como sempre; a janela fica com o GSAP
+  gsap.fromTo(panel, {
+    opacity: 0, scale: Math.max(0.08, b.width / r.width),
+    x: b.left + b.width / 2 - (r.left + r.width / 2), y: b.top + b.height / 2 - (r.top + r.height / 2),
+  }, {
+    opacity: 1, scale: 1, x: 0, y: 0, duration: 0.55, ease: 'power3.out', force3D: true,
+    clearProps: 'opacity,transform,transition', onComplete: () => { panel.style.transition = ''; },
+  });
 }
 
 // Mantém o Tab dentro do modal aberto.
