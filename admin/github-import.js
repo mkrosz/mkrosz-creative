@@ -4,7 +4,7 @@
 //
 //  Pasta docs/imagens-portfolio do repositório:
 //    - CAPA.jpg/png/webp…   → capa do projeto (4:3)
-//    - CAPA-1x1, CAPA-16x9, CAPA-21x9 → a capa nos outros formatos (opcionais):
+//    - CAPA-1x1, CAPA-16x9, CAPA-2x1 → a capa nos outros formatos (opcionais):
 //      o mosaico do site usa a que combina com o formato de cada card
 //    - 1.png, 2.mp4, 3.jpg… → galeria, na ordem dos números (10 vem depois do 9).
 //      Texto depois do número vira a legenda: "2-tela-inicial.png" → "Tela inicial".
@@ -68,8 +68,9 @@ export function captionFromName(name = '') {
 // "meu-app_legal" → "Meu App Legal"
 export const prettyName = (name) => name.replace(/[-_.]+/g, ' ').trim().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
-// Formatos extras da capa: "CAPA-16x9.png", "capa_21x9.jpg", "Capa 1x1.webp"…
-export const COVER_KEYS = ['1x1', '16x9', '21x9'];
+// Formatos extras da capa: "CAPA-16x9.png", "capa_2x1.jpg", "Capa 1x1.webp"…
+// (21x9 é o formato antigo do 2:1: ainda é aceito, para repositórios antigos)
+export const COVER_KEYS = ['1x1', '16x9', '2x1', '21x9'];
 const coverKeyOf = (base) => {
   const m = base.match(/^capa[\s._-]*(\d+)\s*[x×._-]\s*(\d+)$/i);
   return m ? `${m[1]}x${m[2]}` : null;
@@ -97,7 +98,7 @@ export function classifyFiles(files) {
     }
     const key = coverKeyOf(base);
     if (key) {
-      if (!COVER_KEYS.includes(key)) skipped.push(`${f.name} (formatos de capa aceitos: ${COVER_KEYS.join(', ')})`);
+      if (!COVER_KEYS.includes(key)) skipped.push(`${f.name} (formatos de capa aceitos: 1x1, 16x9 e 2x1)`);
       else if (mime.startsWith('video')) skipped.push(`${f.name} (a capa precisa ser uma imagem)`);
       else if (covers[key]) skipped.push(`${f.name} (já existe outra CAPA-${key})`);
       else covers[key] = { ...f, mime };
@@ -371,7 +372,7 @@ export function repoBrowser(deps) {
       <button class="btn btn--ghost btn--sm gh-more" type="button" data-gh-more data-no-dirty hidden>Mostrar mais</button>
       <label class="field gh-other"><span>Ou cole o link de outro repositório público</span>
         <input class="input" type="text" data-gh-url data-no-dirty placeholder="https://github.com/usuario/repositorio" autocomplete="off" spellcheck="false"></label>
-      <p class="muted small gh-rules">Imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: <strong>CAPA</strong> vira a capa (4:3), <strong>CAPA-1x1</strong>, <strong>CAPA-16x9</strong> e <strong>CAPA-21x9</strong> (opcionais) viram a capa nos outros formatos do mosaico e <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
+      <p class="muted small gh-rules">Imagens e vídeos vêm da pasta <code>docs/imagens-portfolio</code>: <strong>CAPA</strong> vira a capa (4:3), <strong>CAPA-1x1</strong>, <strong>CAPA-16x9</strong> e <strong>CAPA-2x1</strong> (opcionais) viram a capa nos outros formatos do mosaico e <strong>1, 2, 3…</strong> entram na galeria nessa ordem.</p>
       <p class="form-error" data-gh-error hidden></p>
     </div>`;
 

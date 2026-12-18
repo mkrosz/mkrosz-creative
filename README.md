@@ -340,11 +340,11 @@ Ao enviar uma foto (capa, galeria, sua foto, logo, certificado), abre antes o **
 | Capa | 4:3 | cards do lado e telas grandes; também é a capa usada fora do mosaico |
 | Quadrada | 1:1 | card quadrado da linha de baixo |
 | Larga | 16:9 | card grande em telas mais baixas, tablet e celular |
-| Panorâmica | 21:9 | card largo da linha de baixo |
+| Panorâmica | 2:1 | card largo da linha de baixo (que fica ~2,1:1 em qualquer tela) e cards do lado em telas baixas |
 
 Cada campo aceita uma imagem própria ou tem **Recortar da capa**, que abre a capa principal no editor já travado naquele formato: você só arrasta para escolher o enquadramento.
 
-**Como o site escolhe a capa de cada card:** ele mede a moldura do card na tela (largura ÷ altura) e usa, entre as capas que o projeto tem, a de formato mais próximo. Por exemplo, uma moldura de 2:1 fica mais perto da 16:9 do que da 4:3. A comparação é feita em escala de proporção, para "o dobro" e "a metade" contarem igual. O formato da capa principal é medido na própria imagem (uma capa 16:9 ou 16:10 conta como tal, não como 4:3); os outros formatos valem pelo nome do campo. Ele refaz a escolha quando a tela muda de tamanho, quando um filtro muda o mosaico e no **Ver todos**. Se o projeto não tem nenhum formato extra, todos os cards usam a capa principal, recortada para caber, como antes. Os formatos ficam no banco na coluna `cover_variants` do projeto (`{ "1x1": …, "16x9": …, "21x9": … }`).
+**Como o site escolhe a capa de cada card:** ele mede a moldura do card na tela (largura ÷ altura) e usa, entre as capas que o projeto tem, a de formato mais próximo. Por exemplo, uma moldura de 2:1 fica mais perto da 16:9 do que da 4:3. A comparação é feita em escala de proporção, para "o dobro" e "a metade" contarem igual. O formato da capa principal é medido na própria imagem (uma capa 16:9 ou 16:10 conta como tal, não como 4:3); os outros formatos valem pelo nome do campo. Ele refaz a escolha quando a tela muda de tamanho, quando um filtro muda o mosaico e no **Ver todos**. Se o projeto não tem nenhum formato extra, todos os cards usam a capa principal, recortada para caber, como antes. Os formatos ficam no banco na coluna `cover_variants` do projeto (`{ "1x1": …, "16x9": …, "2x1": … }`; projetos que já tinham uma capa `21x9`, do formato antigo, continuam usando-a até ganharem uma 2:1).
 
 **Preencher a partir de um link:** cole o link do site, Dribbble, YouTube… e clique em **Preencher**. Vêm o título, a descrição e a imagem de capa da página, e o link entra na aba Links. Só preenche o que estiver vazio. Alguns sites (como o **Behance**) bloqueiam a leitura automática das páginas; nesse caso aparece um aviso e é só preencher à mão.
 
@@ -376,7 +376,7 @@ Escolha um e clique em **Importar**. As imagens e vídeos vêm da pasta **`docs/
 | Arquivo na pasta | Vira |
 | ---------------- | ---- |
 | `CAPA.jpg` (ou `.png`, `.webp`…; maiúscula ou minúscula) | a **capa** do projeto (4:3) |
-| `CAPA-1x1.jpg`, `CAPA-16x9.jpg`, `CAPA-21x9.jpg` (opcionais) | a capa nos **outros formatos**: no mosaico do site, cada card usa a que combina com o formato dele (sem elas, recorta a capa principal) |
+| `CAPA-1x1.jpg`, `CAPA-16x9.jpg`, `CAPA-2x1.jpg` (opcionais) | a capa nos **outros formatos**: no mosaico do site, cada card usa a que combina com o formato dele (sem elas, recorta a capa principal) |
 | `1.png`, `2.mp4`, `3.jpg`… | a **galeria**, na ordem dos números (o `10` vem depois do `9`). Pode ter texto depois do número: `2-tela-inicial.png` |
 | qualquer outro nome ou formato | fica de fora, com um aviso dizendo qual e por quê |
 
@@ -385,7 +385,7 @@ Escolha um e clique em **Importar**. As imagens e vídeos vêm da pasta **`docs/
 1. **A pasta:** primeiro pede ao GitHub exatamente `docs/imagens-portfolio`. Se não existir, procura parte por parte sem diferenciar maiúsculas, então `Docs/Imagens-Portfolio` também vale. Sem a pasta, o projeto vem só com as informações (nome, descrição, links e tags).
 2. **Cada arquivo pelo nome**, ignorando maiúsculas e minúsculas:
    - nome exatamente `capa` → a capa principal (4:3);
-   - `capa` + formato → a capa naquele formato. Entre `capa` e o formato pode haver `-`, `_`, `.` ou espaço, e entre os números `x`, `×`, `-` ou `_`: `CAPA-16x9.png`, `capa_21x9.jpg`, `Capa 1x1.webp` e `capa-16-9.png` valem. Só 1x1, 16x9 e 21x9 são aceitos; `CAPA-4x5` fica de fora com aviso;
+   - `capa` + formato → a capa naquele formato. Entre `capa` e o formato pode haver `-`, `_`, `.` ou espaço, e entre os números `x`, `×`, `-` ou `_`: `CAPA-16x9.png`, `capa_2x1.jpg`, `Capa 1x1.webp` e `capa-16-9.png` valem. Só 1x1, 16x9 e 2x1 são aceitos (o antigo 21x9 também, para repositórios que já o têm); `CAPA-4x5` fica de fora com aviso;
    - começa com um número, sozinho ou seguido de `-`, `_`, `.` ou espaço → galeria, ordenada pelo **valor** do número (o `10` vem depois do `9`). O texto depois do número vira a legenda;
    - qualquer outro nome → fica de fora, e o aviso diz qual arquivo e por quê.
 3. **O tipo** vem da extensão. Capa em vídeo, uma segunda `CAPA` (ou uma segunda `CAPA-16x9`), subpastas, arquivos maiores que 50 MB e arquivos no Git LFS também ficam de fora, cada um com o motivo.
@@ -395,7 +395,7 @@ Formatos aceitos: JPG, PNG, WebP, AVIF e GIF (imagens) e MP4, WebM e MOV (vídeo
 
 No fim abre o editor do projeto já preenchido: **nada é publicado sozinho**. Revise e clique em **Publicar no site** ou **Salvar como rascunho**; fechar sem salvar apaga os arquivos que foram copiados. Se o repositório já foi importado antes, o painel avisa. Limites: só repositórios públicos, arquivos guardados no Git LFS não vêm, e o GitHub permite 60 consultas por hora sem login (cada importação usa cerca de 3).
 
-**Atualizar do GitHub:** num projeto que tem o link do repositório, a aba **Mídias** mostra **Atualizar do GitHub**. Ele compara a pasta com o projeto e diz o que mudou antes de aplicar: traz as mídias novas ou trocadas, tira as que saíram do repositório, segue a ordem dos números e troca a capa (e os formatos `CAPA-1x1`, `CAPA-16x9`, `CAPA-21x9`) se ela mudou. O que não mudou fica como está (inclusive as legendas que você editou), e as mídias enviadas à mão ficam no fim. Nada vai para o site até você salvar. Funciona para projetos importados a partir desta versão: cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome, e é assim que ele sabe o que já veio.
+**Atualizar do GitHub:** num projeto que tem o link do repositório, a aba **Mídias** mostra **Atualizar do GitHub**. Ele compara a pasta com o projeto e diz o que mudou antes de aplicar: traz as mídias novas ou trocadas, tira as que saíram do repositório, segue a ordem dos números e troca a capa (e os formatos `CAPA-1x1`, `CAPA-16x9`, `CAPA-2x1`) se ela mudou. O que não mudou fica como está (inclusive as legendas que você editou), e as mídias enviadas à mão ficam no fim. Nada vai para o site até você salvar. Funciona para projetos importados a partir desta versão: cada arquivo vai para o storage com `gh-<código do arquivo no Git>` no nome, e é assim que ele sabe o que já veio.
 
 Em listas com mais de um item (projetos, tags, trajetória, redes sociais), **Editar posições** deixa **segurar e arrastar** cada item para o lugar desejado; a nova ordem é salva ao soltar (em Projetos e Trajetória também dá para ordenar pela data). Nas mídias e nos links de um projeto é igual, sem precisar ligar nada. Dá para arrastar pela alça de pontinhos (no celular) ou, com o mouse, pelo item inteiro; com a alça em foco, as setas do teclado também movem. Fechar uma edição ou trocar de seção sem salvar pede confirmação.
 

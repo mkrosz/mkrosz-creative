@@ -402,8 +402,9 @@ function coverOf(p) {
 }
 
 // A capa em cada formato que o projeto tem: a principal (4:3) e as extras
-// enviadas no painel (cover_variants: { "1x1", "16x9", "21x9" }).
-const COVER_RATIOS = { '1x1': 1, '16x9': 16 / 9, '21x9': 21 / 9 };
+// enviadas no painel (cover_variants: { "1x1", "16x9", "2x1" }; "21x9" é o
+// formato antigo do card largo e continua valendo onde ainda existe).
+const COVER_RATIOS = { '1x1': 1, '16x9': 16 / 9, '2x1': 2, '21x9': 21 / 9 };
 function coverSet(p) {
   const set = [];
   const main = coverOf(p);

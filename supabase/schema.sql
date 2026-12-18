@@ -255,7 +255,8 @@ alter table public.projects add column if not exists cover_alt text;
 -- og_image_url: imagem de compartilhamento (1200×630) gerada pelo painel ao salvar
 alter table public.projects add column if not exists og_image_url text;
 -- cover_variants: a capa em outros formatos, para o mosaico do site usar a que
--- combina com o formato de cada card: { "1x1": url, "16x9": url, "21x9": url }.
+-- combina com o formato de cada card: { "1x1": url, "16x9": url, "2x1": url }
+-- ("21x9" é o formato antigo do 2:1 e ainda é lido).
 -- A capa principal (cover_url) é a 4:3.
 alter table public.projects add column if not exists cover_variants jsonb not null default '{}'::jsonb;
 

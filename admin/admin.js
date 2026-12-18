@@ -1887,7 +1887,7 @@ const PROJECT_LOOK_FIELDS = [
 const COVER_VARIANTS = [
   { key: '1x1', ratio: 1, label: 'Quadrada (1:1)', use: 'cards quadrados' },
   { key: '16x9', ratio: 16 / 9, label: 'Larga (16:9)', use: 'tablet e telas baixas' },
-  { key: '21x9', ratio: 21 / 9, label: 'Panorâmica (21:9)', use: 'cards largos' },
+  { key: '2x1', ratio: 2, label: 'Panorâmica (2:1)', use: 'cards largos' },
 ];
 const COVER_FIELDS = COVER_VARIANTS.map((v) => f(`cover_${v.key}`, v.label, 'image', { folder: 'projetos', ratio: v.ratio }));
 const coverVariantsOf = (fields) => Object.fromEntries(COVER_VARIANTS.map((v) => [v.key, fields[`cover_${v.key}`] || '']).filter(([, u]) => u));
@@ -2154,6 +2154,9 @@ function editProject(p, opts = {}) {
         }
       }
       const cover_variants = coverVariantsOf(fields);
+      // capa 21:9 antiga (antes do 2:1): continua valendo até existir uma 2:1
+      const old21 = p.cover_variants?.['21x9'];
+      if (old21 && !cover_variants['2x1']) cover_variants['21x9'] = old21;
       COVER_VARIANTS.forEach((v) => delete fields[`cover_${v.key}`]);
       const payload = {
         ...(isNew ? {} : { id: p.id }),
