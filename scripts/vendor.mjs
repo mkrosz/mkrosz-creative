@@ -12,3 +12,11 @@ await build({
   banner: banner('GSAP 3 (gsap, ScrollTrigger, Flip, SplitText)', 'Standard no-charge license, https://gsap.com/standard-license'),
 });
 console.log('assets/vendor/gsap.js pronto');
+
+await build({
+  entryPoints: ['scripts/vendor/three.entry.js'],
+  outfile: 'assets/vendor/three.js',
+  bundle: true, format: 'esm', minify: true, target: 'es2020', legalComments: 'none',
+  banner: banner('three.js r187', 'MIT License, https://github.com/mrdoob/three.js/blob/dev/LICENSE'),
+});
+console.log('assets/vendor/three.js pronto');

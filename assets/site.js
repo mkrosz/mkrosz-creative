@@ -2352,7 +2352,12 @@ function initContact() {
   const io = new IntersectionObserver(([en]) => {
     if (!en.isIntersecting) return;
     io.disconnect();
-    import('./spacetime.js').then(({ createSpacetime }) => { space = createSpacetime($('.footer__space'), { reduced }); });
+    // 3D com Three.js; sem WebGL (ou se der erro) fica o desenho 2D de antes
+    const canvas = $('.footer__space');
+    const flat = () => import('./spacetime.js').then(({ createSpacetime }) => { space = createSpacetime(canvas, { reduced }); });
+    import('./spacetime3d.js')
+      .then(({ createSpacetime }) => { space = createSpacetime(canvas, { reduced }); })
+      .catch(flat);
   }, { rootMargin: '600px 0px' });
   io.observe(footer);
   // o fundo cobre só a parte de cima (título e botão), até a linha divisória
