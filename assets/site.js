@@ -14,6 +14,8 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const slot = (name) => $(`[data-slot="${name}"]`);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const finePointer = matchMedia('(pointer: fine)').matches;
+// celular: projetos numa faixa para arrastar (todos juntos, sem abas)
+const PHONE = matchMedia('(max-width: 599px)');
 
 let DATA = null;
 let blackHole = null;
@@ -644,7 +646,7 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     const okTag = state.tags.size === 0 || p.tags.some((t) => state.tags.has(t.slug));
     return okTag && (!q || q.split(/\s+/).every((term) => hay.includes(term)));
   });
-  const tabs = tabsOf(matched.length);
+  const tabs = PHONE.matches ? [[0, matched.length]] : tabsOf(matched.length);
   state.page = Math.min(Math.max(1, state.page), tabs.length);
   const [from, to] = tabs[state.page - 1];
   const shown = matched.slice(from, to);
@@ -664,6 +666,8 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     $$('[data-tag]', slot('filters')).forEach((b) => b.setAttribute('aria-pressed', state.tags.has(b.dataset.tag)));
     renderActiveTags();
     renderTabs(tabs, matched.length);
+    if (PHONE.matches && resetPage) slot('grid').scrollLeft = 0; // filtro novo: volta ao começo da faixa
+    updateSwipe();
     slot('empty').hidden = matched.length > 0;
     slot('results').textContent = state.q || state.tags.size || job ? `${matched.length} de ${DATA.projects.length} projetos` : '';
   };
@@ -787,6 +791,97 @@ function renderTabs(tabs, total) {
   next.innerHTML = last
     ? `<button class="btn btn--ghost more__btn" type="button" data-page="1">Voltar aos primeiros<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>`
     : `<button class="btn btn--ghost more__btn" type="button" data-page="${cur + 1}">Próximos projetos <span class="more__count">${range(tabs[cur])} de ${total}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
+}
+
+// ---------------------------------------------------------------------
+//  Faixa de projetos no celular: arrastar com o dedo (rolagem nativa com
+//  encaixe), setas, contador "3 / 20" e barra de progresso. Com o mouse
+//  (janela estreita no computador) também dá para arrastar.
+// ---------------------------------------------------------------------
+const swipeCards = () => $$('.card:not([hidden])', slot('grid'));
+// índice do card mais perto do começo da faixa (onde ele encaixa)
+function swipeIndex() {
+  const grid = slot('grid');
+  const pad = parseFloat(getComputedStyle(grid).scrollPaddingInlineStart) || 0;
+  let best = 0, dist = Infinity;
+  swipeCards().forEach((c, i) => {
+    const d = Math.abs(c.offsetLeft - pad - grid.scrollLeft);
+    if (d < dist) { dist = d; best = i; }
+  });
+  return best;
+}
+function updateSwipe() {
+  const box = slot('swipe');
+  const grid = slot('grid');
+  const cards = swipeCards();
+  box.hidden = !PHONE.matches || cards.length < 2;
+  if (!PHONE.matches) { cards.forEach((c) => c.style.removeProperty('--far')); return; }
+  if (box.hidden) return;
+  const max = grid.scrollWidth - grid.clientWidth;
+  const size = Math.min(1, grid.clientWidth / grid.scrollWidth);
+  const progress = max > 0 ? grid.scrollLeft / max : 0;
+  const bar = $('.swipe__bar', box);
+  bar.style.setProperty('--size', `${size * 100}%`);
+  bar.style.setProperty('--at', `${(progress * (1 / size - 1)) * 100}%`);
+  const at = swipeIndex();
+  $('[data-swipe-at]', box).textContent = at + 1;
+  $('[data-swipe-total]', box).textContent = cards.length;
+  $('[data-swipe="-1"]', box).disabled = grid.scrollLeft <= 2;
+  $('[data-swipe="1"]', box).disabled = grid.scrollLeft >= max - 2;
+  // profundidade: quanto cada card está longe do lugar de encaixe (0 = no lugar)
+  if (reduced) return;
+  const pad = parseFloat(getComputedStyle(grid).scrollPaddingInlineStart) || 0;
+  cards.forEach((c) => {
+    const far = Math.min(1, Math.abs(c.offsetLeft - pad - grid.scrollLeft) / c.offsetWidth);
+    c.style.setProperty('--far', far.toFixed(3));
+  });
+}
+function swipeTo(i) {
+  const grid = slot('grid');
+  const cards = swipeCards();
+  const card = cards[Math.max(0, Math.min(cards.length - 1, i))];
+  if (!card) return;
+  const pad = parseFloat(getComputedStyle(grid).scrollPaddingInlineStart) || 0;
+  grid.scrollTo({ left: card.offsetLeft - pad, behavior: reduced ? 'auto' : 'smooth' });
+}
+function initSwipe() {
+  const grid = slot('grid');
+  let raf = 0;
+  grid.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(updateSwipe); }, { passive: true });
+  slot('swipe').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-swipe]');
+    if (b) swipeTo(swipeIndex() + Number(b.dataset.swipe));
+  });
+  PHONE.addEventListener('change', () => applyFilters(false, { resetPage: false }));
+  addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(updateSwipe); });
+  // arrastar com o mouse (no dedo, a rolagem do próprio navegador já faz isso)
+  let drag = null;
+  grid.addEventListener('pointerdown', (e) => {
+    if (!PHONE.matches || e.pointerType !== 'mouse' || e.button !== 0) return;
+    drag = { x: e.clientX, left: grid.scrollLeft, moved: false, id: e.pointerId };
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 6) return;
+    if (!drag.moved) { drag.moved = true; grid.classList.add('is-dragging'); grid.setPointerCapture(e.pointerId); }
+    grid.scrollLeft = drag.left - dx;
+  });
+  const end = () => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    if (!moved) return;
+    // solta no card mais perto, e o clique que vem junto não abre o projeto
+    const at = swipeIndex();
+    grid.classList.remove('is-dragging');
+    swipeTo(at);
+    const block = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    grid.addEventListener('click', block, { capture: true });
+    setTimeout(() => grid.removeEventListener('click', block, { capture: true }), 0);
+  };
+  grid.addEventListener('pointerup', end);
+  grid.addEventListener('pointercancel', end);
 }
 
 // Vai para uma aba. Do botão de baixo: sobe até as abas antes de trocar,
@@ -1308,6 +1403,7 @@ function bindStaticUI() {
     if (b) { state.tags.delete(b.dataset.untag); applyFilters(); }
     if (e.target.closest('[data-unjob]')) { state.job = null; applyFilters(); }
   });
+  initSwipe();
   $('#clear-filters').addEventListener('click', () => {
     state.q = '';
     state.job = null;

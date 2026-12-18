@@ -160,6 +160,13 @@
       <p class="results" aria-live="polite" data-slot="results"></p>
       <!-- Mosaico: o projeto mais recente em destaque grande, os outros em volta -->
       <div class="grid" data-slot="grid"></div>
+      <!-- Celular: os projetos ficam numa faixa para arrastar; aqui o progresso -->
+      <div class="swipe" data-slot="swipe" hidden>
+        <button class="swipe__arrow" type="button" data-swipe="-1" aria-label="Projeto anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="swipe__track" aria-hidden="true"><span class="swipe__bar"></span></div>
+        <p class="swipe__count" aria-live="polite"><b data-swipe-at>1</b> / <span data-swipe-total>1</span></p>
+        <button class="swipe__arrow" type="button" data-swipe="1" aria-label="Próximo projeto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+      </div>
       <div class="more" data-slot="more" hidden></div>
       <div class="empty" data-slot="empty" hidden>
         <p class="empty__title">Nenhum projeto encontrado.</p>

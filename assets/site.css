@@ -279,6 +279,7 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 .feature__sticky {
   --fx: #4d8dff; /* azul do espaço (o mesmo do site, não a cor do projeto) */
   position: sticky; top: 0; height: 100svh; overflow: hidden; display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* a grade nunca passa da altura da tela */
   color: #fff;
   /* fundo de espaço: nebulosas azuis bem fracas (as estrelas são o canvas) */
   background:
@@ -302,7 +303,10 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 /* Costura com a seção de baixo: uma faixa da cor da página cobre a última
    fileira de pixels da imagem (evita uma linha clara na emenda) */
 .feature__sticky::after { content: ""; position: absolute; inset: auto 0 0; z-index: 3; height: 2px; background: var(--bg); pointer-events: none; }
-.feature__space { grid-area: 1 / 1; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+/* fora da grade (absolute): o canvas define o próprio tamanho em pixels (×
+   densidade da tela); dentro da grade, em telas com escala (125%, 150%…) ele
+   esticava a linha e empurrava o título e o buraco para fora da tela */
+.feature__space { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 
 .feature__fx { grid-area: 1 / 1; place-self: center; z-index: 2; pointer-events: none; }
 .feature__line {
@@ -527,12 +531,47 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
   .grid .card[data-shape] .card__frame { flex: none; height: min((100cqw - var(--gap)) / 2 * .75, var(--room) - var(--text)); }
   .grid .card:is([data-shape="xl"], [data-shape="xr"], [data-shape="w"], [data-shape="solo"], [data-alone]) .card__frame { height: min(100cqw * 9 / 16, var(--room) - var(--text)); }
 }
-/* celular: um por linha */
+/* celular: os projetos ficam lado a lado numa faixa que se arrasta com o dedo.
+   Cada card ocupa 84% da largura, então o próximo aparece na beirada (dá
+   para ver que tem mais); ao soltar, o card mais perto encaixa no lugar.
+   Os cards fora do centro ficam um pouco menores e mais escuros (--far,
+   calculado no site.js conforme a faixa anda). */
 @media (max-width: 599px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
-  .grid .card[data-shape] .card__frame { height: min(100cqw * .75, var(--room) - var(--text)); }
-  .grid .card:is([data-shape="xl"], [data-shape="xr"], [data-shape="w"], [data-shape="solo"]) .card__frame { height: min(100cqw * 9 / 16, var(--room) - var(--text)); }
+  .grid {
+    display: flex; gap: 14px; align-items: stretch;
+    margin-inline: -16px; padding: 4px 16px 12px; scroll-padding-inline: 16px;
+    overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .grid::-webkit-scrollbar { display: none; }
+  .grid.is-dragging { scroll-snap-type: none; cursor: grabbing; }
+  .grid .card, .grid .card[data-shape] {
+    flex: 0 0 84%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always;
+    scale: calc(1 - var(--far, 0) * .06);
+    transform-origin: 50% 40%;
+  }
+  /* escurece os cards fora do centro com uma camada por cima (filter no card
+     achataria o efeito 3D da imagem ao passar o mouse) */
+  .grid .card .card__frame::after { content: ""; position: absolute; inset: 0; z-index: 2; background: #000; opacity: calc(var(--far, 0) * .32); pointer-events: none; }
+  .grid .card[data-shape] .card__frame, .grid .card[data-alone] .card__frame { flex: none; height: auto; aspect-ratio: 4 / 3; }
+  .grid .card.reveal { transition-property: opacity, transform; }
+  .grid.is-dragging .card { pointer-events: none; }
 }
+/* progresso da faixa no celular: ‹ ━━──── 3 / 20 › */
+.swipe { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+.swipe[hidden] { display: none; }
+.swipe__arrow {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer;
+  transition: opacity var(--dur-fast), transform var(--dur-fast) var(--ease), border-color var(--dur-fast);
+}
+.swipe__arrow:active { transform: scale(.92); }
+.swipe__arrow:disabled { opacity: .3; cursor: default; }
+.swipe__arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.swipe__track { position: relative; flex: 1; height: 3px; overflow: hidden; border-radius: 3px; background: var(--line-strong); }
+.swipe__bar { position: absolute; inset: 0 auto 0 0; width: var(--size, 20%); border-radius: inherit; background: var(--fg); transform: translateX(var(--at, 0%)); }
+.swipe__count { margin: 0; min-width: 4.5ch; font-size: 14px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.swipe__count b { color: var(--fg); font-weight: 600; }
 /* "Ver todos": centralizado embaixo do mosaico */
 .more { display: flex; justify-content: center; margin-top: clamp(32px, 4vw, 48px); }
 .more[hidden] { display: none; }
