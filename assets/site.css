@@ -263,110 +263,103 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 }
 @keyframes marquee { to { transform: translateX(-50%); } }
 
-/* ---------- PROJETO DESTAQUE: o buraco negro que escreve o título ----------
-   Tudo pela rolagem (--p de 0 a 1 vem do site.js, suavizado), no espaço:
-   a) um buraco negro surge no centro e cresce um pouco
-   b) desliza para a esquerda, até onde o título começa
-   c) corre para a direita "escrevendo" o título: as letras são uma máscara
-      que mostra a imagem do projeto
-   d) as letras são sugadas pelo buraco, uma a uma (a mais perto primeiro),
-      esticando e encolhendo ao cair
-   m) o buraco, mais cheio, volta para o centro
-   e) explode num círculo que abre e revela o destaque inteiro
-   A seção fica presa a partir de --p ≈ .26 (altura 380vh); depois de aberto,
-   o destaque fica parado na tela um bom trecho antes de a página seguir. */
-.feature { --p: 0; position: relative; height: 380vh; }
+/* ---------- PROJETO DESTAQUE: as imagens passam pela moldura ----------
+   A seção fica presa na tela e a rolagem conduz uma linha do tempo do GSAP
+   (site.js: initFeatureScroll), que mexe só em transform, opacidade e no
+   recorte da imagem final:
+   1) o buraco negro do topo desce até aqui (o canvas dele vira uma camada
+      fixa atrás da página, .bh-travel) e gira no meio da tela, com o nome do
+      projeto passando atrás dele;
+   2) o buraco some, a moldura nasce no lugar dele e o nome fica na etiqueta;
+   3) as imagens do projeto (até 4, um vídeo na 2ª) passam pela moldura: a
+      atual grande, as outras pequenas dos lados;
+   4) a última, a capa, abre da moldura até a tela inteira e os textos entram;
+      aberta, ela acompanha o mouse.
+   A altura da seção vem do JS (--units), conforme o número de imagens. */
+.feature { --units: 5; position: relative; height: calc(100svh + var(--units) * 60svh); }
 .feature__sticky {
-  --fx: #4d8dff; /* azul do espaço (o mesmo do site, não a cor do projeto) */
-  position: sticky; top: 0; height: 100svh; overflow: hidden; display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* a grade nunca passa da altura da tela */
+  --fw: min(52vw, 62svh * 1.6, 820px); /* moldura 16:10 */
+  --fh: calc(var(--fw) / 1.6);
+  position: sticky; top: 0; height: 100svh; overflow: hidden;
   color: #fff;
-  /* fundo de espaço: nebulosas azuis bem fracas (as estrelas são o canvas) */
+}
+/* fundo de espaço: nebulosas azuis bem fracas (as estrelas são o canvas).
+   Numa camada própria: enquanto o buraco do topo está aqui, ela fica
+   transparente e o céu é o do hero. */
+.feature__bg {
+  position: absolute; inset: 0; z-index: 0;
   background:
     radial-gradient(40% 32% at 22% 30%, rgb(0 110 255 / .10), transparent 70%),
     radial-gradient(36% 30% at 80% 72%, rgb(60 90 255 / .09), transparent 70%),
     radial-gradient(28% 24% at 70% 20%, rgb(0 194 255 / .06), transparent 70%),
     #01040c;
-  --a: clamp(0, (var(--p) - .24) / .06, 1);
-  --b: clamp(0, (var(--p) - .3) / .07, 1);
-  --c: clamp(0, (var(--p) - .37) / .15, 1);
-  --d: clamp(0, (var(--p) - .53) / .08, 1);
-  --m: clamp(0, (var(--p) - .6) / .05, 1);
-  --e: clamp(0, (var(--p) - .66) / .16, 1);
-  /* versões com aceleração suave (entra e sai devagar) */
-  --bs: calc(var(--b) * var(--b) * (3 - 2 * var(--b)));
-  --cs: calc(var(--c) * var(--c) * (3 - 2 * var(--c)));
-  --ds: calc(var(--d) * var(--d) * (3 - 2 * var(--d)));
-  --ms: calc(var(--m) * var(--m) * (3 - 2 * var(--m)));
-  --es: calc(var(--e) * var(--e) * (3 - 2 * var(--e)));
 }
 /* Costura com a seção de baixo: uma faixa da cor da página cobre a última
    fileira de pixels da imagem (evita uma linha clara na emenda) */
-.feature__sticky::after { content: ""; position: absolute; inset: auto 0 0; z-index: 3; height: 2px; background: var(--bg); pointer-events: none; }
-/* fora da grade (absolute): o canvas define o próprio tamanho em pixels (×
-   densidade da tela); dentro da grade, em telas com escala (125%, 150%…) ele
-   esticava a linha e empurrava o título e o buraco para fora da tela */
+.feature__sticky::after { content: ""; position: absolute; inset: auto 0 0; z-index: 6; height: 2px; background: var(--bg); pointer-events: none; }
 .feature__space { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 
-.feature__fx { grid-area: 1 / 1; place-self: center; z-index: 2; pointer-events: none; }
-.feature__line {
-  position: relative; display: block;
-  font-size: min(clamp(48px, 10vw, 168px), calc(88vw / (var(--len, 12) * .56)));
+/* 1) o nome grande, numa linha só, passando atrás do buraco. O recorte em
+   volta do buraco (--hx, --hy, --hr vêm do JS) faz o texto sumir ali. */
+.feature__intro {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  -webkit-mask: radial-gradient(circle var(--hr, 0px) at var(--hx, 50%) var(--hy, 50%), transparent 90%, #000 100%);
+  mask: radial-gradient(circle var(--hr, 0px) at var(--hx, 50%) var(--hy, 50%), transparent 90%, #000 100%);
 }
-/* o título, escrito da esquerda para a direita (o recorte anda com o buraco) */
-.feature__word {
-  display: block; padding: .06em 0; white-space: pre;
-  font-weight: 800; line-height: 1; letter-spacing: -.05em;
-  clip-path: inset(-40% calc((1 - var(--cs)) * 100% - var(--d) * 1.5em) -40% 0); /* depois de escrito, as letras podem cair além da borda */
+.feature__big {
+  position: absolute; left: 50%; top: 50%; margin: 0;
+  white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: -.05em;
+  font-size: clamp(72px, 17vw, 280px);
+  color: #fff; text-shadow: 0 0 60px rgb(77 141 255 / .35);
+  transform: translate(-50%, -50%); transform-origin: 50% 50%;
+  will-change: transform, opacity; pointer-events: none;
 }
-/* cada letra mostra o seu pedaço da imagem do projeto (--x e --lw vêm do JS) */
-.feature__l {
-  --k: calc((var(--n) - 1 - var(--i)) / max(1, var(--n) - 1)); /* 0 = a mais perto do buraco */
-  --t: clamp(0, var(--ds) * 1.8 - var(--k) * .8, 1);
-  --tt: calc(var(--t) * var(--t));
-  display: inline-block; color: transparent;
-  background-image: linear-gradient(rgb(255 255 255 / .14), rgb(255 255 255 / .14)), var(--img, linear-gradient(#fff, #fff));
-  background-size: calc(var(--lw, 1000) * 1px) auto;
-  background-position: calc(var(--x, 0) * -1px) 50%;
-  -webkit-background-clip: text; background-clip: text;
-  transform-origin: 50% 50%;
-  /* cai no buraco: anda até ele, estica na direção dele e afina */
-  transform: translateX(calc(var(--dx, 0) * 1px * var(--tt))) scale(calc(1 + var(--tt) * .7), calc(1 - var(--tt) * .96));
-  opacity: calc(1 - var(--tt) * 1.15);
+/* 2) a etiqueta: onde o nome grande vai parar */
+.feature__label {
+  position: absolute; z-index: 4; pointer-events: none;
+  left: max(16px, calc((100vw - 1200px) / 2 + 16px));
+  top: calc(50% - var(--fh) / 2);
+  display: grid; gap: 6px; max-width: min(30vw, 320px);
 }
-/* o buraco negro: núcleo escuro com o anel de luz azul girando */
-.feature__hole {
-  --size: calc(var(--a) * (1 + (1 - var(--bs)) * .4) + var(--ds) * .45 + var(--es) * 26);
-  position: absolute; top: 50%; width: .62em; aspect-ratio: 1; border-radius: 50%;
-  left: calc(((1 - var(--bs)) * 50% + var(--cs) * 100%) * (1 - var(--ms)) + var(--ms) * 50%);
-  background: radial-gradient(circle, #000 56%, transparent 60%);
-  box-shadow:
-    0 0 0 .03em color-mix(in oklab, var(--fx) 60%, #fff),
-    0 0 .3em .04em var(--fx),
-    0 0 1.1em .1em color-mix(in oklab, var(--fx) 45%, transparent);
-  transform: translate(-50%, -50%) scale(var(--size));
-  opacity: calc(min(1, var(--a) * 3) * (1 - var(--e)));
-}
-.feature__hole::before {
-  content: ""; position: absolute; inset: -22%; border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent, color-mix(in oklab, var(--fx) 80%, #fff) 18%, transparent 38%, rgb(200 225 255 / .5) 62%, transparent 80%);
-  -webkit-mask: radial-gradient(circle, transparent 52%, #000 56%, #000 64%, transparent 70%);
-  mask: radial-gradient(circle, transparent 52%, #000 56%, #000 64%, transparent 70%);
-  animation: hole-spin 2.4s linear infinite;
-}
-@keyframes hole-spin { to { transform: rotate(1turn); } }
+.feature__label-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #8fd3ff; opacity: 0; }
+.feature__label-title { font-size: clamp(22px, 2.4vw, 34px); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; opacity: 0; }
 
-/* e) o destaque abre num círculo a partir do centro e assenta de um leve zoom */
-.feature__media {
-  grid-area: 1 / 1; position: relative; z-index: 1; overflow: hidden; cursor: pointer;
-  clip-path: circle(calc(var(--es) * 75vmax) at 50% 50%);
+/* 3) a faixa: cada imagem tem o tamanho da moldura; o GSAP só move e muda a escala */
+.feature__strip { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.feature__slide {
+  position: absolute; left: 50%; top: 50%; width: var(--fw); height: var(--fh);
+  margin: calc(var(--fh) / -2) 0 0 calc(var(--fw) / -2);
+  overflow: hidden; border-radius: 6px; background: #0b1224;
+  box-shadow: 0 30px 80px -30px rgb(0 0 0 / .8);
+  will-change: transform; pointer-events: auto; cursor: pointer;
 }
-.feature__media:not([style*="--img"]) { cursor: default; }
+.feature__slide img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* a moldura: linha pontilhada fina e cantos marcados em azul */
+.feature__frame {
+  position: absolute; left: 50%; top: 50%; z-index: 3; pointer-events: none;
+  width: calc(var(--fw) + 20px); height: calc(var(--fh) + 20px);
+  transform: translate(-50%, -50%);
+  border: 1px dashed rgb(143 211 255 / .28); border-radius: 10px;
+  will-change: transform, opacity;
+}
+.feature__frame i { position: absolute; width: 14px; height: 14px; border: 2px solid #4d8dff; }
+.feature__frame i:nth-child(1) { left: -2px; top: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+.feature__frame i:nth-child(2) { right: -2px; top: -2px; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
+.feature__frame i:nth-child(3) { left: -2px; bottom: -2px; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
+.feature__frame i:nth-child(4) { right: -2px; bottom: -2px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+
+/* 4) a capa aberta na tela inteira (recortada no tamanho da moldura até abrir) */
+.feature__media {
+  /* começa do tamanho da moldura (o JS ajusta as bordas) e cresce até a tela
+     inteira: o enquadramento da capa é o mesmo do slide, sem troca de imagem */
+  position: absolute; inset: 0; z-index: 4; overflow: hidden; cursor: pointer;
+  visibility: hidden;
+}
 .feature__img {
-  position: absolute; inset: 0; z-index: 0;
+  position: absolute; inset: 0;
   background-color: #020409;
   background-image: var(--img); background-position: center; background-size: cover; background-repeat: no-repeat;
-  transform: scale(calc(1.18 - var(--es) * .18));
+  will-change: transform;
 }
 /* Degradê escuro para o texto ficar legível: entra junto com os textos */
 .feature__media::before {
@@ -376,15 +369,15 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 }
 .feature.is-revealed .feature__media::before { opacity: 1; }
 
-/* Textos por cima da imagem: entram uma vez, quando a moldura termina de abrir
-   (classe .is-revealed, posta pelo site.js), numa cascata curta. Não dependem
-   da rolagem: não é preciso "arrastar" cada texto para ele aparecer. */
+/* Textos por cima da capa aberta: entram uma vez, quando ela termina de abrir
+   (classe .is-revealed), numa cascata curta. */
 .feature__copy {
-  grid-area: 1 / 1; align-self: end; z-index: 2; pointer-events: none;
+  position: absolute; inset: auto 0 0; z-index: 5; pointer-events: none;
   width: min(1200px, 100%); margin: 0 auto; padding: 0 16px max(110px, 14vh);
   color: #fff;
 }
 .feature__copy .btn, .feature__copy .chip { pointer-events: auto; }
+.feature:not(.is-revealed) .feature__copy .btn, .feature:not(.is-revealed) .feature__copy .chip { pointer-events: none; }
 .feature__copy .as {
   opacity: 0; transform: translateY(18px);
   transition: opacity .6s var(--ease), transform .8s var(--ease);
@@ -397,11 +390,41 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 .feature__text { max-width: 560px; margin: 20px 0 0; font-size: clamp(17px, 1.6vw, 20px); color: rgb(255 255 255 / .85); }
 .feature__meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 28px; }
 .feature__meta .chip { border-color: rgb(255 255 255 / .35); color: #fff; background: rgb(2 6 18 / .25); }
+/* vídeo na faixa: igual às imagens */
+.feature__slide video { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* capa aberta: uma luz na cor do projeto segue o mouse (--gx, --gy do JS) */
+.feature__glow {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
+  background: radial-gradient(600px circle at var(--gx, 50%) var(--gy, 50%), color-mix(in oklab, var(--feature-accent, #4d8dff) 38%, transparent), transparent 65%);
+  mix-blend-mode: screen; transition: opacity .5s var(--ease);
+}
+.feature.is-revealed .feature__media:hover .feature__glow { opacity: 1; }
+
+/* O buraco do topo viajando até o destaque: o canvas dele sai do hero e vira
+   uma camada fixa atrás da página (o site.js põe .bh-travel). O hero fica
+   transparente para mostrá-lo; a faixa de palavras (depois do destaque)
+   ganha fundo próprio. */
+.bh-travel .hero__space { position: fixed; left: 0; top: 0; width: 100%; height: 100lvh; z-index: -1; }
+.bh-travel .hero { background: transparent; }
+.bh-travel .marquee { position: relative; background: var(--bg); }
+/* o degradê do fim do hero escureceria o buraco no caminho */
+.bh-travel .hero::after { display: none; }
+
+/* Sem GSAP (ou movimento reduzido): a capa já aberta, com os textos */
+.feature.is-static { height: auto; }
+.feature.is-static .feature__sticky { position: relative; height: auto; min-height: 90svh; }
+.feature.is-static :is(.feature__intro, .feature__label, .feature__strip, .feature__frame) { display: none; }
+.feature.is-static .feature__media { visibility: visible; inset: 0 !important; border-radius: 0 !important; }
+.feature.is-static .feature__img { transform: none; }
+.feature.is-static .feature__copy { position: relative; padding-top: 40svh; }
 @media (max-width: 899px) {
   .feature__copy { padding-bottom: 96px; }
   .feature__title { font-size: clamp(32px, 9vw, 52px); }
   .feature__text { margin-top: 12px; font-size: 15px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .feature__meta { margin: 14px 0 18px; }
+  /* celular: moldura quase na largura da tela; etiqueta em cima dela */
+  .feature__sticky { --fw: min(80vw, 62svh * 1.6); }
+  .feature__label { top: auto; bottom: calc(50% + var(--fh) / 2 + 28px); max-width: none; right: 16px; }
 }
 
 /* ---------- SEÇÕES ---------- */
@@ -1018,10 +1041,6 @@ body:not(.is-ready) .dock { transform: translate(-50%, 140%); opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .reveal, .hero__cta, .hero .c, .footer__cta .c { opacity: 1; transform: none; }
   .hero__inner { transform: none; opacity: 1; }
-  .feature { height: auto; }
-  .feature__sticky { position: relative; height: auto; min-height: 90svh; }
-  .feature__media { clip-path: none; }
-  .feature__fx { display: none; }
   .feature__copy .as, .feature__media::before { opacity: 1; transform: none; }
   .about__text .w { opacity: 1; }
   .timeline__line i { transform: none; }

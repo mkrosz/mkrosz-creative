@@ -19,6 +19,15 @@ const PHONE = matchMedia('(max-width: 599px)');
 
 let DATA = null;
 let blackHole = null;
+// Destaque (initFeatureScroll): partes da animação, em unidades de rolagem
+const FEATURE_PASS = 2.2;   // o nome passa atrás do buraco negro
+const FEATURE_VANISH = 0.9; // o buraco some e a moldura nasce no lugar dele
+const FEATURE_INTRO = FEATURE_PASS + FEATURE_VANISH;
+const FEATURE_STEP = 1;    // cada imagem que passa pela moldura
+const FEATURE_OPEN = 1.3;  // a capa abre até a tela inteira
+const FEATURE_HOLD = 0.9;  // parado com os textos, antes de a página seguir
+let featureST = null;
+let featureBuild = null;
 // job: id de um emprego da Trajetória ("Ver N projetos" filtra pelos projetos feitos lá)
 const state = { q: '', tags: new Set(), page: 1, job: null };
 
@@ -448,22 +457,8 @@ function fitCovers() {
   });
 }
 
-// Cada letra do título da abertura: que pedaço da imagem mostra (--x, --lw)
-// e quanto anda até o buraco negro, que fica no fim da linha (--dx)
-function layoutFeatureWord() {
-  const word = $('[data-slot="feature-name"]');
-  if (!word || !word.offsetWidth) return;
-  const lw = word.offsetWidth;
-  word.style.setProperty('--lw', String(lw));
-  $$('.feature__l', word).forEach((l) => {
-    const x = l.offsetLeft;
-    l.style.setProperty('--x', String(x));
-    l.style.setProperty('--dx', String(Math.round(lw - (x + l.offsetWidth / 2))));
-  });
-}
-
-// Estrelas atrás do buraco negro do destaque: piscam e giram devagar em volta
-// do centro (mais rápido conforme a rolagem avança). Leve: canvas 2D, só roda
+// Estrelas no fundo do destaque: piscam e giram devagar em volta do centro
+// (mais rápido conforme a rolagem avança). Leve: canvas 2D, só roda
 // com a seção na tela.
 function initFeatureSpace(canvas) {
   if (!canvas) return;
@@ -512,31 +507,48 @@ function renderFeature(data, s) {
   $('#nav-links a[href="#destaque"]').hidden = !p;
   if (!p) return;
 
-  // Imagem que se abre com a rolagem (a moldura é CSS: .feature__media)
+  // Capa: a última imagem, que abre até a tela inteira
   const media = slot('feature-media');
   // imagem real por cima da arte de espera (que aparece enquanto ela carrega)
   const cssUrl = (u) => `url("${u.replace(/"/g, '%22')}")`;
   const ph = placeholder(p.title, { color: p.accent_color, seed: p.id });
-  media.style.setProperty('--img', coverOf(p) ? `${cssUrl(safeUrl(coverOf(p)))}, ${cssUrl(ph)}` : cssUrl(ph));
+  const cover = coverOf(p);
+  media.style.setProperty('--img', cover ? `${cssUrl(safeUrl(cover))}, ${cssUrl(ph)}` : cssUrl(ph));
   media.setAttribute('aria-label', `Imagem do projeto ${p.title}`);
-  // a imagem fica numa camada própria (assenta de um leve zoom, ver .feature__img)
-  if (!$('.feature__img', media)) media.innerHTML = '<div class="feature__img" aria-hidden="true"></div>';
+  media.onclick = () => openProject(p);
   // brilho embaixo da tela na cor do projeto (o mesmo dos cards no hover)
   section.style.setProperty('--feature-accent', p.accent_color || 'var(--accent)');
-  // abertura: o buraco negro escreve o título, que é uma máscara da imagem
-  const chars = [...p.title];
-  slot('feature-name').innerHTML = chars.map((c, i) => `<span class="feature__l" style="--i:${i}">${esc(c)}</span>`).join('');
-  slot('feature-name').style.setProperty('--n', String(chars.length));
-  section.style.setProperty('--len', String(Math.max(6, chars.length)));
-  layoutFeatureWord();
-  if (!layoutFeatureWord.on) {
-    layoutFeatureWord.on = true;
-    addEventListener('resize', layoutFeatureWord, { passive: true });
-    document.fonts?.ready.then(layoutFeatureWord);
-    initFeatureSpace($('.feature__space'));
+  // 1) e 2): o nome grande e a etiqueta em que ele se transforma
+  slot('feature-big').textContent = p.title;
+  slot('feature-label').textContent = p.title;
+  section.style.setProperty('--len', String(Math.max(6, [...p.title].length)));
+  // 3) a faixa: até 4 mídias do projeto e a capa por último. Na 2ª vai
+  // sempre um vídeo, se o projeto tiver (enviado: toca mudo, em loop; do
+  // YouTube: a miniatura dele). Sem vídeo, só imagens.
+  const seen = new Set([cover]);
+  const imgs = [];
+  for (const m of p.media || []) {
+    if (mediaKind(m) === 'image' && m.url && !seen.has(m.url)) { seen.add(m.url); imgs.push({ src: m.url }); }
   }
-  section.style.setProperty('--img', media.style.getPropertyValue('--img'));
-  media.onclick = () => openProject(p);
+  const file = (p.media || []).find((m) => mediaKind(m) === 'video' && m.url);
+  const yt = (p.media || []).map((m) => youtubeId(m.url)).find(Boolean);
+  const video = file ? { video: file.url, poster: file.poster } : yt ? { src: `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` } : null;
+  const items = imgs.slice(0, 4);
+  if (video) items.splice(Math.min(1, items.length), 0, video);
+  items.length = Math.min(items.length, 4);
+  items.push({ src: cover || ph, cover: true });
+  slot('feature-strip').innerHTML = items
+    .map((it, i) => `<div class="feature__slide" data-i="${i}">${it.video
+      ? `<video src="${esc(safeUrl(it.video))}" ${it.poster ? `poster="${esc(safeUrl(it.poster))}"` : ''} muted loop playsinline preload="metadata" aria-hidden="true"></video>`
+      : `<img src="${esc(it.cover && !cover ? ph : safeUrl(it.src))}" alt="" loading="lazy" decoding="async" ${phAttrs('', p.accent_color, { seed: `${p.id}-${i}` })}>`}</div>`)
+    .join('');
+  const pics = items;
+  slot('feature-strip').onclick = () => openProject(p);
+  // altura da seção: abertura + uma "volta" por imagem + a capa abrindo
+  section.style.setProperty('--units', String(FEATURE_INTRO + (pics.length - 1) * FEATURE_STEP + FEATURE_OPEN + FEATURE_HOLD));
+  if (!initFeatureSpace.on) { initFeatureSpace.on = true; initFeatureSpace($('.feature__space')); }
+  if (reduced) section.classList.add('is-static'); // sem animação: a capa já aberta
+  featureBuild?.();
 
   // Título e texto vêm do próprio projeto (escolhido com a estrela no painel)
   // Título: uma palavra de cada vez
@@ -1893,8 +1905,6 @@ function initScrollEffects() {
   const clamp = (v) => Math.min(1, Math.max(0, v));
   const progress = {
     hero: (r, vh) => clamp(-r.top / vh),
-    // Começa assim que a seção entra na tela e termina no fim da parte fixa
-    feature: (r, vh) => clamp((vh - r.top) / r.height),
     words: (r, vh) => clamp((vh * 0.85 - r.top) / (r.height + vh * 0.35)),
     line: (r, vh) => clamp((vh * 0.75 - r.top) / r.height),
   };
@@ -1905,47 +1915,17 @@ function initScrollEffects() {
     // lê a posição de todos antes de escrever --p em qualquer um
     const rects = [...visible].map((el) => [el, el.getBoundingClientRect()]);
     rects.forEach(([el, r]) => {
-      if (el.dataset.scroll === 'feature' && featureST) return; // o GSAP cuida dele
       const p = progress[el.dataset.scroll](r, vh);
-      if (el.dataset.scroll === 'feature') smoothTo(el, p);
-      else el.style.setProperty('--p', p.toFixed(4));
+      el.style.setProperty('--p', p.toFixed(4));
       if (el.dataset.scroll === 'hero') blackHole?.setProgress(p); // rolar = buraco engole mais rápido
-      if (el.dataset.scroll === 'feature') {
-        // textos entram quando o destaque abriu; saem assim que volta para a animação
-        if (p > 0.83) el.classList.add('is-revealed');
-        else if (p < 0.78) el.classList.remove('is-revealed');
-      }
     });
-  };
-  // O destaque segue a rolagem com um leve atraso: a roda do mouse anda aos
-  // saltos e a animação ficaria picotada; assim ela desliza como um vídeo.
-  const smooth = new WeakMap();
-  const smoothTo = (el, target) => {
-    const st = smooth.get(el) || { cur: target, raf: 0 };
-    smooth.set(el, st);
-    st.target = target;
-    if (st.raf) return;
-    const step = () => {
-      st.cur += (st.target - st.cur) * 0.16;
-      if (Math.abs(st.target - st.cur) < 0.0005) st.cur = st.target;
-      el.style.setProperty('--p', st.cur.toFixed(4));
-      st.raf = st.cur === st.target ? 0 : requestAnimationFrame(step);
-    };
-    st.raf = requestAnimationFrame(step);
   };
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
   // Ao entrar OU sair da tela, recalcula: saltos (âncoras da dock, voltar no navegador)
   // não disparam vários eventos de scroll, e o elemento ficaria preso no meio do efeito.
   const set = (el) => {
-    if (el.dataset.scroll === 'feature' && featureST) return;
     const p = progress[el.dataset.scroll](el.getBoundingClientRect(), innerHeight);
     el.style.setProperty('--p', p.toFixed(4));
-    // saltos (âncora da dock) para depois do destaque: deixa os textos já à mostra
-    if (el.dataset.scroll === 'feature') {
-      el.classList.toggle('is-revealed', p > 0.83);
-      const st = smooth.get(el);
-      if (st) { cancelAnimationFrame(st.raf); st.raf = 0; st.cur = st.target = p; } // salto: sem deslizar
-    }
   };
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
@@ -1958,43 +1938,207 @@ function initScrollEffects() {
   addEventListener('scroll', onScroll, { passive: true });
   addEventListener('resize', onScroll, { passive: true });
   setTimeout(update, 50);
-  gsapLib().then(initFeatureScroll).catch(() => {});
+  gsapLib().then(initFeatureScroll).catch(() => $('#destaque')?.classList.add('is-static'));
 }
 
-// Destaque com ScrollTrigger: --p vai de 0 (a seção entra embaixo da tela) a 1
-// (fim da parte fixa) seguindo a rolagem, com "scrub" de meio segundo (a roda
-// do mouse anda aos saltos; assim desliza como um vídeo). Todo o visual
-// continua no CSS a partir de --p. Saltos grandes (âncoras da dock, voltar no
-// navegador) vão direto ao ponto, sem passar pela animação inteira.
-let featureST = null;
+// ---------------------------------------------------------------------
+//  Destaque: a rolagem conduz uma linha do tempo do GSAP (ScrollTrigger com
+//  scrub de meio segundo; a seção fica presa pelo position: sticky do CSS).
+//  Partes, em "unidades" de rolagem (a altura da seção vem delas, --units):
+// ---------------------------------------------------------------------
 function initFeatureScroll({ gsap, ScrollTrigger }) {
-  const el = $('.feature[data-scroll="feature"]');
-  if (!el || featureST || reduced) return;
+  const section = $('#destaque');
+  if (!section || featureST) return;
+  if (reduced) { section.classList.add('is-static'); return; }
   gsap.registerPlugin(ScrollTrigger);
-  const state = { p: parseFloat(el.style.getPropertyValue('--p')) || 0 };
-  const apply = () => {
-    el.style.setProperty('--p', state.p.toFixed(4));
-    // textos entram quando o destaque abriu; saem assim que volta para a animação
-    if (state.p > 0.83) el.classList.add('is-revealed');
-    else if (state.p < 0.78) el.classList.remove('is-revealed');
+  const sticky = $('.feature__sticky', section);
+  const bg = $('.feature__bg', section);
+  const intro = $('.feature__intro', section);
+  const big = $('.feature__big', section);
+  const label = $('.feature__label', section);
+  const labelParts = $$('.feature__label > *', section);
+  const stripEl = $('.feature__strip', section);
+  const frame = $('.feature__frame', section);
+  const media = $('.feature__media', section);
+  const img = $('.feature__img', section);
+  const glow = $('.feature__glow', section);
+  const space = $('.hero__space');
+  let slides = [];
+  let tl = null, entry = null;
+  const geo = { fw: 0, fh: 0, k: 0.34, gap: 18 };
+  const strip = { t: 0 };
+  const hole = { k: 1 };
+
+  // ---- o buraco negro do topo viaja até aqui ----
+  // O canvas dele sai do hero e vira uma camada fixa atrás da página; o
+  // centro do buraco vai do lugar do hero até o meio da tela conforme a
+  // rolagem chega ao destaque. Depois de sumir, a camada fica escondida.
+  const travel = !!(blackHole && space);
+  if (travel && !space.dataset.travel) {
+    space.dataset.travel = '';
+    document.body.prepend(space);
+    document.documentElement.classList.add('bh-travel');
+    blackHole.refit();
+  }
+  let holeOn = true;
+  const setHoleOn = (on) => {
+    if (!travel || on === holeOn) return;
+    holeOn = on;
+    space.style.visibility = on ? '' : 'hidden';
+    blackHole.setActive(on);
   };
-  let last = null;
-  const tween = gsap.fromTo(state, { p: 0 }, {
-    p: 1, ease: 'none', onUpdate: apply,
-    scrollTrigger: {
-      trigger: el, start: 'top bottom', end: 'bottom bottom', scrub: 0.5,
-      onUpdate: (self) => {
-        // andou mais de ~meia tela de uma vez: foi um salto. O "scrub" é
-        // recriado depois deste aviso, então pula para o fim no quadro seguinte.
-        const jump = last !== null && Math.abs(self.progress - last) * (self.end - self.start) > innerHeight * 0.6;
-        last = self.progress;
-        if (jump) requestAnimationFrame(() => self.getTween()?.progress(1));
+  // recorte do nome em volta do buraco (o texto "passa atrás" dele)
+  const cutout = () => {
+    if (!travel || !holeOn) return;
+    const h = blackHole.getHole();
+    const r = sticky.getBoundingClientRect();
+    intro.style.setProperty('--hx', `${(h.x - r.left).toFixed(1)}px`);
+    intro.style.setProperty('--hy', `${(h.y - r.top).toFixed(1)}px`);
+    intro.style.setProperty('--hr', `${(h.r * 1.18).toFixed(1)}px`);
+  };
+  gsap.ticker.add(cutout);
+
+  // ---- faixa ----
+  // Cada mídia a partir do quanto a faixa andou (t = índice da que está na
+  // moldura, com fração). Perto da moldura cresce até o tamanho dela; fora,
+  // fica pequena, uma ao lado da outra. Só transform e opacidade. O vídeo só
+  // toca enquanto está perto da moldura.
+  const layout = () => {
+    const { fw, k, gap } = geo;
+    const side = fw / 2 + gap + (fw * k) / 2;
+    const pitch = fw * k + gap;
+    slides.forEach((el, i) => {
+      const d = i - strip.t, ad = Math.abs(d);
+      const e = Math.min(1, ad);
+      const ease = e * e * (3 - 2 * e);
+      const x = Math.sign(d) * (ad <= 1 ? side * ease : side + (ad - 1) * pitch);
+      el._set({ x, scale: 1 - (1 - k) * ease, opacity: 1 - 0.45 * ease, zIndex: 100 - Math.round(ad * 10) });
+      const v = el._video;
+      if (v) {
+        const near = ad < 1.2 && tl && tl.time() > FEATURE_PASS && tl.progress() < 1;
+        if (near && v.paused) v.play().catch(() => {});
+        else if (!near && !v.paused) v.pause();
+      }
+    });
+  };
+  const measure = () => {
+    geo.fw = frame.offsetWidth - 20;
+    geo.fh = frame.offsetHeight - 20;
+    geo.k = innerWidth < 900 ? 0.3 : 0.34;
+  };
+
+  const build = () => {
+    slides = $$('.feature__slide', section);
+    if (!slides.length) return;
+    slides.forEach((el) => { el._set = gsap.quickSetter(el, 'css'); el._video = $('video', el); });
+    entry?.kill();
+    tl?.scrollTrigger?.kill();
+    tl?.kill();
+    measure();
+    strip.t = 0;
+    const n = slides.length;
+    const tStrip = FEATURE_INTRO, tOpen = tStrip + (n - 1) * FEATURE_STEP, tEnd = tOpen + FEATURE_OPEN;
+    let last = null;
+
+    // chegada: do topo da página até o destaque prender na tela
+    if (travel) {
+      entry = ScrollTrigger.create({
+        start: 0, trigger: section, end: 'top top',
+        onUpdate: (self) => blackHole.setFocus(self.progress * self.progress * (3 - 2 * self.progress)),
+      });
+    }
+
+    gsap.set(big, { xPercent: -50, yPercent: -50, x: 0, y: 0, opacity: 1 });
+    gsap.set(labelParts, { opacity: 0 });
+    gsap.set(label, { opacity: 1 });
+    gsap.set(frame, { xPercent: -50, yPercent: -50, scale: travel ? 0.2 : 1, opacity: travel ? 0 : 1 });
+    gsap.set(stripEl, { scale: travel ? 0.2 : 1, opacity: travel ? 0 : 1, transformOrigin: '50% 50%' });
+    gsap.set(bg, { opacity: travel ? 0 : 1 });
+    // a capa começa exatamente no lugar (e com o enquadramento) do último
+    // slide, que está na moldura, e as bordas dela abrem até a tela inteira
+    const sideX = () => (sticky.clientWidth - geo.fw) / 2;
+    const sideY = () => (sticky.clientHeight - geo.fh) / 2;
+    const inFrame = () => ({ left: sideX(), right: sideX(), top: sideY(), bottom: sideY(), borderRadius: 6 });
+    gsap.set(media, { visibility: 'hidden', ...inFrame() });
+    gsap.set(img, { scale: 1 });
+    // o nome entra pela direita e sai pela esquerda, passando pelo buraco
+    const across = () => innerWidth / 2 + big.offsetWidth / 2 + 40;
+    tl = gsap.timeline({
+      defaults: { ease: 'none' },
+      scrollTrigger: {
+        trigger: section, start: 'top top', end: 'bottom bottom', scrub: 0.5,
+        invalidateOnRefresh: true,
+        onRefresh: () => { measure(); layout(); },
+        onUpdate: (self) => {
+          // andou mais de ~meia tela de uma vez: foi um salto (voltar, link
+          // direto). O scrub é recriado depois deste aviso: pula no quadro seguinte.
+          const jump = last !== null && Math.abs(self.progress - last) * (self.end - self.start) > innerHeight * 0.6;
+          last = self.progress;
+          if (jump) requestAnimationFrame(() => self.getTween()?.progress(1));
+        },
+        onLeave: () => slides.forEach((el) => el._video?.pause()),
+        onLeaveBack: () => slides.forEach((el) => el._video?.pause()),
       },
-    },
-  });
-  featureST = tween.scrollTrigger;
-  // a seção pode ter mudado de altura (destaque carregado depois)
-  requestAnimationFrame(() => ScrollTrigger.refresh());
+      onUpdate() {
+        section.style.setProperty('--p', this.progress().toFixed(4)); // as estrelas giram mais rápido
+        const at = this.time();
+        // o buraco some de vez: a camada fixa fica escondida (e parada)
+        setHoleOn(at < FEATURE_INTRO - 0.05);
+        // textos entram quando a capa abriu; saem assim que volta para a animação
+        if (at > tEnd - 0.15) section.classList.add('is-revealed');
+        else if (at < tEnd - 0.4) section.classList.remove('is-revealed');
+      },
+    });
+    // 1) o nome passa atrás do buraco, que gira no meio da tela
+    tl.fromTo(big, { x: () => across() }, { x: () => -across(), duration: FEATURE_PASS }, 0);
+    // 2) o buraco encolhe até sumir; a moldura e a faixa nascem no lugar dele
+    if (travel) {
+      tl.to(hole, { k: 0, duration: FEATURE_VANISH * 0.7, ease: 'power2.in', onUpdate: () => blackHole.setShrink(hole.k) }, FEATURE_PASS - 0.1)
+        .to(space, { opacity: 0, duration: 0.3 }, FEATURE_PASS + FEATURE_VANISH * 0.55)
+        .to(bg, { opacity: 1, duration: 0.4 }, FEATURE_PASS + FEATURE_VANISH * 0.4);
+    }
+    tl.to([frame, stripEl], { scale: 1, opacity: 1, duration: FEATURE_VANISH * 0.6, ease: 'back.out(1.4)' }, FEATURE_PASS + FEATURE_VANISH * 0.4)
+      .to(labelParts, { opacity: 1, duration: 0.3, stagger: 0.08 }, FEATURE_PASS + FEATURE_VANISH * 0.5);
+    // 3) a faixa anda: uma mídia por vez passa pela moldura
+    if (n > 1) tl.to(strip, { t: n - 1, duration: (n - 1) * FEATURE_STEP, ease: 'power1.inOut', onUpdate: layout }, tStrip);
+    // 4) a capa (já na moldura) abre até a tela inteira
+    // (é a mesma imagem do slide, no mesmo lugar: entra sem esmaecer)
+    tl.set(media, { visibility: 'visible' }, tOpen - 0.01)
+      .fromTo(media, { left: () => sideX(), right: () => sideX(), top: () => sideY(), bottom: () => sideY(), borderRadius: 6 },
+        { left: 0, right: 0, top: 0, bottom: 0, borderRadius: 0, duration: FEATURE_OPEN, ease: 'power2.inOut', immediateRender: false }, tOpen)
+      .to(img, { scale: 1.04, duration: FEATURE_OPEN, ease: 'power2.in' }, tOpen)
+      .to(frame, { scale: 1.6, opacity: 0, duration: FEATURE_OPEN * 0.6, ease: 'power2.in' }, tOpen)
+      .to(slides, { opacity: 0, duration: FEATURE_OPEN * 0.3 }, tOpen + 0.05)
+      .to(label, { opacity: 0, duration: FEATURE_OPEN * 0.4 }, tOpen)
+      .to({}, { duration: FEATURE_HOLD }, tEnd);
+    layout();
+    featureST = tl.scrollTrigger;
+    requestAnimationFrame(() => ScrollTrigger.refresh());
+  };
+  featureBuild = build;
+  build();
+
+  // ---- capa aberta: acompanha o mouse ----
+  // A imagem anda um pouco para o lado contrário e inclina de leve (como os
+  // cards), e uma luz na cor do projeto segue o cursor.
+  if (finePointer) {
+    const mv = {
+      x: gsap.quickTo(img, 'x', { duration: 0.8, ease: 'power3.out' }),
+      y: gsap.quickTo(img, 'y', { duration: 0.8, ease: 'power3.out' }),
+      rx: gsap.quickTo(img, 'rotationX', { duration: 0.8, ease: 'power3.out' }),
+      ry: gsap.quickTo(img, 'rotationY', { duration: 0.8, ease: 'power3.out' }),
+    };
+    gsap.set(img, { transformPerspective: 1400 });
+    media.addEventListener('pointermove', (e) => {
+      if (!section.classList.contains('is-revealed')) return;
+      const r = media.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
+      mv.x(-px * 36); mv.y(-py * 24); mv.ry(px * 4); mv.rx(-py * 3);
+      glow.style.setProperty('--gx', `${e.clientX - r.left}px`);
+      glow.style.setProperty('--gy', `${e.clientY - r.top}px`);
+    });
+    media.addEventListener('pointerleave', () => { mv.x(0); mv.y(0); mv.rx(0); mv.ry(0); });
+  }
 }
 
 // Cursor: o ponto acompanha o mouse na hora; o anel vem atrás com mola,

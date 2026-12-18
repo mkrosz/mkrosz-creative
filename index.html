@@ -100,12 +100,23 @@
       <a class="hero__scroll" href="#destaque" aria-label="Rolar para baixo"><span></span></a>
     </section>
 
-    <!-- MARQUEE DE HABILIDADES -->
-    <div class="marquee" aria-hidden="true"><div class="marquee__track" data-slot="marquee"></div></div>
-
     <!-- PROJETO DESTAQUE -->
-    <section class="feature" id="destaque" data-scroll="feature" aria-labelledby="feature-title" hidden>
+    <section class="feature" id="destaque" aria-labelledby="feature-title" hidden>
       <div class="feature__sticky">
+        <div class="feature__bg" aria-hidden="true"><canvas class="feature__space"></canvas></div>
+        <!-- 1) o buraco negro do topo desce até aqui e gira no meio; o nome do
+             projeto passa atrás dele (o recorte do .feature__intro segue o buraco) -->
+        <div class="feature__intro" aria-hidden="true"><p class="feature__big" data-slot="feature-big"></p></div>
+        <!-- 2) o buraco some e a etiqueta fica com o nome -->
+        <div class="feature__label" aria-hidden="true">
+          <span class="feature__label-eyebrow" data-bind="featured_eyebrow"></span>
+          <span class="feature__label-title" data-slot="feature-label"></span>
+        </div>
+        <!-- 3) as imagens e o vídeo do projeto passam pela moldura -->
+        <div class="feature__strip" data-slot="feature-strip" aria-hidden="true"></div>
+        <div class="feature__frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <!-- 4) a última (a capa) abre até a tela inteira -->
+        <div class="feature__media" data-slot="feature-media" role="img"><div class="feature__img"></div><div class="feature__glow"></div></div>
         <div class="feature__copy">
           <p class="eyebrow as" style="--s:.48" data-bind="featured_eyebrow"></p>
           <h2 class="feature__title" id="feature-title" data-slot="feature-title"></h2>
@@ -113,17 +124,14 @@
           <div class="feature__meta" data-slot="feature-meta"></div>
           <button class="btn btn--accent magnetic as" style="--s:.76" type="button" data-slot="feature-open">Ver projeto</button>
         </div>
-        <!-- Abertura: título grande no escuro, antes de a imagem aparecer -->
-        <canvas class="feature__space" aria-hidden="true"></canvas>
-        <div class="feature__fx" aria-hidden="true">
-          <div class="feature__line"><span class="feature__word" data-slot="feature-name"></span><span class="feature__hole"></span></div>
-        </div>
-        <!-- Imagem do projeto: surge do escuro depois do título -->
-        <div class="feature__media" data-slot="feature-media" role="img"></div>
       </div>
     </section>
 
     <!-- PROJETOS -->
+    <!-- MARQUEE DE HABILIDADES: depois do destaque, para o buraco negro do
+         topo descer até ele sem nada atravessando o caminho -->
+    <div class="marquee" aria-hidden="true"><div class="marquee__track" data-slot="marquee"></div></div>
+
     <section class="section projects" id="projetos" aria-labelledby="projects-title">
       <header class="section__head reveal">
         <p class="eyebrow">Trabalhos</p>

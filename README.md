@@ -4,7 +4,7 @@ Dois sites que conversam com o mesmo banco no **Supabase**:
 
 | Site | Caminho | O que faz |
 | ---- | ------- | --------- |
-| **Portfólio** | `/` | Hero com buraco negro animado (canvas): as letras são atraídas pelo cursor e, ao chegar perto do buraco, entram em órbita e voltam letra por letra. No **tema claro** ele vira um **buraco branco** numa nebulosa: empurra as letras e arremessa o hero para longe. Também tem dock flutuante só com ícones, faixa de habilidades com lupa, cursor elástico, projeto destaque que abre por um portal, projetos com pesquisa + filtro por tags e paginação (6 por página), modal com galeria de imagens e vídeos, sobre mim, trajetória (trabalho atual, formação, cursos e certificados), contato com a malha do espaço-tempo, redes sociais, tema claro/escuro e rodapé. |
+| **Portfólio** | `/` | Hero com buraco negro animado (canvas): as letras são atraídas pelo cursor e, ao chegar perto do buraco, entram em órbita e voltam letra por letra. No **tema claro** ele vira um **buraco branco** numa nebulosa: empurra as letras e arremessa o hero para longe. Também tem dock flutuante só com ícones, faixa de habilidades com lupa, cursor elástico, projeto destaque contado pela rolagem (o buraco negro do topo desce até ele, as imagens e um vídeo do projeto passam por uma moldura e a capa abre na tela inteira), projetos com pesquisa + filtro por tags e paginação (6 por página), modal com galeria de imagens e vídeos, sobre mim, trajetória (trabalho atual, formação, cursos e certificados), contato com a malha do espaço-tempo, redes sociais, tema claro/escuro e rodapé. |
 | **Painel** | `/admin/` | Login e edição de **tudo** o que aparece no portfólio: textos, imagens, vídeos, tags, links, cores, logos e tema. Mesmo visual, com o buraco negro (ou branco) só na tela de login. |
 | **404** | qualquer endereço que não existe | Uma página só para os dois sites, com o "404" e o gato puxados (ou empurrados) pelo cursor e botão de tema. Em `/admin/...` ela mostra os botões do painel. |
 | **IDV Visual** | `/idv/` | Identidade visual da marca (logos para baixar, cores, tipografia) e do site e do painel. |
@@ -42,15 +42,21 @@ O site usa duas bibliotecas, cada uma onde faz diferença. O resto dos efeitos c
 
 | Biblioteca | Onde | Como carrega |
 | --- | --- | --- |
-| **[GSAP 3](https://gsap.com)** (ScrollTrigger, Flip, SplitText) | troca de abas dos projetos, capa que voa do card até a janela do projeto, buraco negro do destaque ligado à rolagem, janela do certificado | depois da primeira tela, quando o navegador fica livre (`requestIdleCallback`) |
+| **[GSAP 3](https://gsap.com)** (ScrollTrigger, Flip, SplitText) | troca de abas dos projetos, capa que voa do card até a janela do projeto, projeto destaque inteiro ligado à rolagem, janela do certificado | depois da primeira tela, quando o navegador fica livre (`requestIdleCallback`) |
 | **[Three.js](https://threejs.org)** (só as peças usadas) | malha 3D do espaço-tempo no contato | só quando a pessoa chega perto do contato |
 
 - **Troca de abas:** os cards saem para o lado contrário da aba escolhida e os novos entram pelo outro lado. A grade muda de altura suavemente, sem esticar os cards.
 - **Abrir projeto:** uma cópia da capa sai do card e pousa no lugar da imagem na janela (e volta ao fechar, se o card ainda estiver na tela). Só usa `transform`, o que a placa de vídeo faz sem esforço. A primeira mídia e as miniaturas só carregam quando a capa pousa, para a animação não engasgar.
-- **Destaque:** o ScrollTrigger leva a rolagem para a variável `--p` (0 a 1), com meio segundo de suavidade. Todo o visual (título escrito pelo buraco, letras sugadas, projeto revelado) continua no CSS a partir dela. Saltos grandes (botão voltar, link direto) vão direto ao ponto, sem repetir a animação inteira.
+- **Destaque:** uma linha do tempo do GSAP presa à rolagem (ScrollTrigger com meio segundo de suavidade), que mexe só em transform, opacidade e no tamanho da capa:
+  1. o buraco negro do topo desce até o meio da tela e gira, com o nome do projeto passando atrás dele;
+  2. o buraco some, e a moldura e a etiqueta "Projeto destaque" nascem no lugar dele;
+  3. até 4 mídias do projeto passam pela moldura, a atual grande e as outras pequenas dos lados. Na 2ª posição vai sempre um vídeo, se o projeto tiver (o enviado toca sem som; o do YouTube entra pela miniatura);
+  4. a capa, já na moldura, cresce até a tela inteira, e os textos entram. Aberta, ela acompanha o mouse e ganha uma luz na cor do projeto.
+
+  Saltos grandes (botão voltar, link direto) vão direto ao ponto, sem repetir a animação inteira. Com movimento reduzido, ou sem GSAP, aparece direto a capa aberta com os textos.
 - **Certificado:** a janela cresce a partir do botão "Ver certificado".
 - **Contato em 3D:** a malha é uma superfície 3D de verdade; a profundidade do poço é calculada na placa de vídeo (vertex shader). O poço segue o mouse, a malha escorre para dentro e as estrelas descem em espiral; no tema claro vira o buraco branco. No celular usa menos linhas e estrelas. Sem WebGL, aparece o desenho 2D de antes (`spacetime.js`).
-- **O buraco negro do topo continua em canvas 2D:** é a primeira coisa da tela e os easter eggs dependem dele. Em Three.js ele teria o mesmo visual, mas obrigaria a baixar a biblioteca na abertura e derrubaria a nota de desempenho.
+- **O buraco negro do topo continua em canvas 2D:** é a primeira coisa da tela e os easter eggs dependem dele. Para descer até o destaque, o canvas dele vira uma camada fixa atrás da página, e por isso a faixa de habilidades fica depois do destaque. Em Three.js ele teria o mesmo visual, mas obrigaria a baixar a biblioteca na abertura e derrubaria a nota de desempenho.
 - **Celular:** os projetos ficam numa faixa para arrastar de lado (encaixe em cada card, setas, contador e barra de progresso), todos juntos, sem abas.
 - Com **movimento reduzido**, nenhuma dessas animações roda: tudo abre e troca na hora.
 

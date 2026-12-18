@@ -54,7 +54,10 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
   let vortex = 0, vortexTarget = 0;     // sucção (0 = calmo, 1 = engolindo tudo)
   let shock = null;                     // onda de choque depois da explosão
   let grow = 1;
-  let running = false, visible = true, raf = 0, last = 0;
+  // Viagem até o destaque (site.js): focus leva o centro do buraco do lugar
+  // do hero até o meio da tela (0..1, suavizado); shrink o encolhe até sumir.
+  let focus = 0, focusTarget = 0, shrink = 1;
+  let running = false, visible = true, active = true, raf = 0, last = 0;
   let stars = [];
   let halo = null, glow = null;
   let wk = white() ? 1 : 0;             // 0 = buraco negro, 1 = buraco branco
@@ -227,12 +230,15 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
     cx = (wide ? w * 0.7 : w / 2) + mx * w * 0.05;
     // No modo estreito o buraco ocupa o topo (o CSS reserva 40svh para ele)
     cy = (wide ? h * 0.48 : Math.min(h, vh) * 0.21) + my * h * 0.04;
+    focus += (focusTarget - focus) * Math.min(1, dt * 7);
+    if (focus > 0.0005) { cx += (w / 2 - cx) * focus; cy += (Math.min(h, vh) / 2 - cy) * focus; }
     // Sucção sobe devagar e volta rápido
     vortex += (vortexTarget - vortex) * (vortexTarget > vortex ? 0.04 : 0.09);
     // Troca de tema: o buraco negro vira branco (e volta) aos poucos
     wk += ((white() ? 1 : 0) - wk) * Math.min(1, dt * 2.5);
     // O buraco "cresce" conforme o scroll e durante a sucção
-    grow = (1 + progress * 0.9) * (1 + vortex * 0.35);
+    // no destaque ele fica menor (sem o crescimento da rolagem do hero)
+    grow = (1 + progress * 0.9 * (1 - focus)) * (1 + vortex * 0.35) * (1 - focus * 0.15) * shrink;
 
     // Rastro: pinta um véu escuro translúcido em vez de limpar a tela
     ctx.globalCompositeOperation = 'source-over';
@@ -348,7 +354,7 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
   }
 
   function start() {
-    if (running || reduced || !visible || document.hidden) return;
+    if (running || reduced || !visible || !active || document.hidden) return;
     running = true;
     last = 0;
     raf = requestAnimationFrame(frame);
@@ -402,6 +408,14 @@ export function createBlackHole(canvas, { reduced = false, white = isWhiteHole }
   return {
     setPointer(x, y) { tmx = x; tmy = y; },
     setProgress(p) { progress = p; },
+    // viagem até o destaque: 0 = lugar do hero, 1 = meio da tela
+    setFocus(k) { focusTarget = k; },
+    // 1 = tamanho normal, 0 = sumiu
+    setShrink(k) { shrink = Math.max(0.001, k); },
+    // pausa de fora (o canvas fixo está sempre "na tela" para o observador)
+    setActive(on) { active = on; on ? start() : stop(); },
+    // o canvas mudou de tamanho por fora (virou camada fixa)
+    refit() { resize(); },
     // Centro e raio atuais do buraco, em pixels relativos ao canvas
     getHole() { return { x: cx, y: cy, r: R * grow }; },
     // Captura: o disco acelera e brilha mais enquanto o hero está em órbita
