@@ -75,6 +75,20 @@ export function mediaKind(item) {
 export const youtubeId = (url = '') => url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/)?.[1];
 
 // texto sem acento e minúsculo, para pesquisas
+// Páginas ("abas") do mosaico de projetos: até 6 projetos cada. Nenhuma fica com 1
+// projeto só (ele ficaria sozinho e enorme numa linha): sobrando 1, as duas últimas
+// se dividem em 4 + 3. 7 → 4 + 3 · 13 → 6 + 4 + 3 · 20 → 6 + 6 + 6 + 2.
+// O site monta as abas com isto e o painel mostra onde cada página começa.
+export const PER_TAB = 6;
+export function projectTabs(n) {
+  const sizes = [];
+  for (let left = n; left > 0; left -= PER_TAB) sizes.push(Math.min(PER_TAB, left));
+  if (sizes.length > 1 && sizes.at(-1) === 1) sizes.splice(-2, 2, 4, 3);
+  if (!sizes.length) sizes.push(0);
+  let at = 0;
+  return sizes.map((k) => [at, (at += k)]);
+}
+
 export const normalizeText = (v = '') => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function toEmbedUrl(url = '') {

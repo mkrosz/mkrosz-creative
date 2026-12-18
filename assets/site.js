@@ -1,7 +1,7 @@
 // =====================================================================
 //  Portfólio — renderização + interações. Zero dependências.
 // =====================================================================
-import { fetchPortfolio, readCache, isConfigured, formatDate, escapeHtml as esc, safeUrl, mediaKind, toEmbedUrl, youtubeId, normalizeText, track, trackOnce, visitOrigin } from '../shared/api.js';
+import { fetchPortfolio, readCache, isConfigured, formatDate, escapeHtml as esc, safeUrl, mediaKind, toEmbedUrl, youtubeId, normalizeText, track, trackOnce, visitOrigin, projectTabs as tabsOf } from '../shared/api.js';
 import { initTheme, toggleTheme, applyColors, setFaviconLogos } from '../shared/theme.js';
 import { platform, platformIcon } from '../shared/platforms.js';
 import { createBlackHole } from './blackhole.js';
@@ -19,7 +19,6 @@ let DATA = null;
 let blackHole = null;
 // job: id de um emprego da Trajetória ("Ver N projetos" filtra pelos projetos feitos lá)
 const state = { q: '', tags: new Set(), page: 1, job: null };
-const PER_TAB = 6; // projetos por aba do mosaico
 
 // Logo personalizada (Identidade no painel): troca o gato pelas imagens enviadas,
 // a do tema claro ou a do escuro conforme o tema (inclusive no hero). O ícone da
@@ -730,17 +729,7 @@ function pageSwap(run) {
 }
 
 
-// Abas do mosaico: até 6 projetos cada. Nenhuma aba fica com 1 projeto só
-// (ele ficaria sozinho e enorme numa linha): sobrando 1, as duas últimas
-// abas se dividem em 4 + 3. 7 → 4 + 3 · 13 → 6 + 4 + 3 · 20 → 6 + 6 + 6 + 2.
-function tabsOf(n) {
-  const sizes = [];
-  for (let left = n; left > 0; left -= PER_TAB) sizes.push(Math.min(PER_TAB, left));
-  if (sizes.length > 1 && sizes.at(-1) === 1) sizes.splice(-2, 2, 4, 3);
-  if (!sizes.length) sizes.push(0);
-  let at = 0;
-  return sizes.map((k) => [at, (at += k)]);
-}
+// Abas do mosaico: tabsOf (projectTabs em shared/api.js), até 6 projetos cada.
 
 // Arranjos do mosaico: cada aba usa um diferente (o da aba 1, o da 2…, e
 // depois recomeça). Todos ficam nas mesmas divisões (8 + 4 colunas), para os

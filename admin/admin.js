@@ -4,7 +4,7 @@
 //  o site público continua sem dependências.
 // =====================================================================
 import { SUPABASE_URL, SUPABASE_ANON_KEY, STORAGE_BUCKET } from '../shared/config.js';
-import { isConfigured, escapeHtml as esc, formatDate, mediaKind, safeUrl, youtubeId, normalizeText } from '../shared/api.js';
+import { isConfigured, escapeHtml as esc, formatDate, mediaKind, safeUrl, youtubeId, normalizeText, projectTabs, PER_TAB } from '../shared/api.js';
 import { applyColors, toggleTheme, setFaviconLogos } from '../shared/theme.js';
 import { PLATFORMS, platformIcon, guessPlatform } from '../shared/platforms.js';
 import { injectLogo } from '../shared/logo.js';
@@ -1459,9 +1459,10 @@ async function removeRow(table, row, kind) {
 const reorderButtons = (i, n) => `<button class="btn btn--icon btn--sm btn--ghost row__grip" type="button" data-drag aria-label="Mudar a posição (${i + 1} de ${n}): arraste ou use as setas" title="Segure e arraste para mudar a posição">${ICON.grip}</button>`;
 
 // liga o arrastar numa lista do painel: só vale no modo "Editar posições"
-const sortableList = (el, table, list) => el && makeSortable(el, {
+const sortableList = (el, table, list, moved) => el && makeSortable(el, {
   active: () => sorting,
   whole: '.row',
+  moved,
   // não mudou ou não deu para salvar: redesenha na ordem que está no banco
   apply: async (order) => {
     if (!order.some((i, k) => i !== k) || !(await saveOrder(table, order.map((i) => list[i])))) renderSection();
@@ -1773,6 +1774,26 @@ function tagUse(t) {
 }
 const STATE_BADGE = { offline: '<span class="badge badge--off">Offline</span>', draft: '<span class="badge badge--draft">Rascunho</span>', published: '' };
 
+// "Editar posições" nos Projetos: uma faixa antes do primeiro projeto de cada
+// página do site (até 6 por página, mesma regra do site em projectTabs). Só
+// contam os projetos no ar; rascunho, offline e agendado não aparecem no site.
+function markSitePages(el) {
+  if (!el) return;
+  $$('.page-sep', el).forEach((n) => n.remove());
+  if (!sorting) return;
+  const live = [...el.children].filter((n) => n.dataset.i !== undefined && n.hasAttribute('data-live'));
+  const tabs = projectTabs(live.length);
+  tabs.forEach(([from, to], k) => {
+    if (!live[from]) return;
+    const sep = document.createElement('div');
+    sep.className = 'page-sep';
+    sep.setAttribute('role', 'separator');
+    const n = to - from;
+    sep.innerHTML = `<span class="page-sep__name">Página ${k + 1} do site</span><span class="page-sep__count">${n === 1 ? '1 projeto' : `${n} projetos (${from + 1}º ao ${to}º)`}${n < PER_TAB && tabs.length > 1 ? ' · página com menos de 6' : ''}</span>`;
+    live[from].before(sep);
+  });
+}
+
 function renderProjects() {
   const list = [...DATA.projects].sort(bySort);
   $('#section-actions').innerHTML = `${dateSortButtons('projects', list, 'project_date')}${sortToggle(list.length)}<button class="btn btn--ghost" type="button" id="import-github">${platformIcon('github', 16)}Importar do GitHub</button><button class="btn btn--primary" type="button" id="new-project">Adicionar projeto</button>`;
@@ -1806,7 +1827,7 @@ function renderProjects() {
         const on = p.id === DATA.settings.featured_project_id;
         const hay = normalizeText([p.title, p.short_description, ...p.tag_ids.map(tagName)].join(' '));
         return `
-      <div class="row tile${on ? ' is-featured' : ''}${p.published === false ? ' is-draft' : ''}" data-i="${i}" data-hay="${esc(hay)}" data-status="${projectState(p)}">
+      <div class="row tile${on ? ' is-featured' : ''}${p.published === false ? ' is-draft' : ''}" data-i="${i}" data-hay="${esc(hay)}" data-status="${projectState(p)}"${p.published !== false && !isScheduled(p) ? ' data-live' : ''}>
         <div class="tile__frame">${thumb(p)}
           <span class="tile__badges">${STATE_BADGE[projectState(p)]}${isScheduled(p) ? SCHEDULED_BADGE(p) : ''}</span>
           <div class="row__tools">
@@ -1845,7 +1866,8 @@ function renderProjects() {
   }));
   if (search) { search.addEventListener('input', () => { listPages.projetos = 0; filter(); }); filter(); }
 
-  sortableList($('#project-rows'), 'projects', list);
+  sortableList($('#project-rows'), 'projects', list, () => markSitePages($('#project-rows')));
+  markSitePages($('#project-rows'));
   content.onclick = async (e) => {
     const ed = e.target.closest('[data-edit]');
     if (ed) editProject(list.find((p) => p.id === ed.dataset.edit));
@@ -1901,7 +1923,8 @@ const imgSrcOfMedia = (m) => (!m?.url || m.type === 'embed' || youtubeId(m.url) 
 // com uma animação. Na alça, as setas do teclado também movem.
 //   apply(order): recebe os índices antigos na ordem nova (pode ser async)
 //   active(): só arrasta quando devolve true (ex.: modo "Editar posições")
-function makeSortable(el, { apply, active = () => true, whole = '' }) {
+//   moved(): chamado a cada troca de lugar durante o arraste
+function makeSortable(el, { apply, active = () => true, whole = '', moved }) {
   const items = () => [...el.children].filter((n) => n.dataset.i !== undefined && !n.hidden);
   const scroller = el.closest('.drawer__body'); // sem gaveta: rola a página
   let drag = null;
@@ -1913,6 +1936,7 @@ function makeSortable(el, { apply, active = () => true, whole = '' }) {
     const others = items().filter((n) => n !== drag.item);
     const first = new Map(others.map((n) => [n, n.getBoundingClientRect()]));
     target[before ? 'before' : 'after'](drag.item);
+    moved?.(); // ex.: refaz as faixas de página dos Projetos
     others.forEach((n) => {
       const a = first.get(n), b = n.getBoundingClientRect();
       const dx = a.left - b.left, dy = a.top - b.top;
