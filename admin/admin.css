@@ -639,6 +639,10 @@ select.input { appearance: none; padding-right: 36px; background-image: url("dat
 .page-sep::after { content: ""; order: 1; flex: 1; height: 1px; background: var(--line-strong); }
 .page-sep__name { padding: 3px 11px; border-radius: 999px; background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--fg); font-weight: 600; }
 .page-sep__count { order: 2; }
+.page-sep__size { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 999px; }
+.page-sep__size .btn { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 999px; font-size: 15px; line-height: 1; }
+.page-sep__n { min-width: 2ch; text-align: center; color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.page-sep__reset { order: 3; }
 .content.is-sorting .tile:not([data-live]) .tile__frame { opacity: .55; }
 .row.is-dragging { z-index: 5; cursor: grabbing; border-style: solid; border-color: var(--accent); box-shadow: 0 22px 44px -14px rgb(0 0 0 / .55), 0 0 0 1px var(--accent); }
 .pane-head .btn--ghost { margin-left: auto; }

@@ -78,15 +78,27 @@ export const youtubeId = (url = '') => url.match(/(?:youtube\.com\/(?:watch\?v=|
 // Páginas ("abas") do mosaico de projetos: até 6 projetos cada. Nenhuma fica com 1
 // projeto só (ele ficaria sozinho e enorme numa linha): sobrando 1, as duas últimas
 // se dividem em 4 + 3. 7 → 4 + 3 · 13 → 6 + 4 + 3 · 20 → 6 + 6 + 6 + 2.
+// `sizes` (opcional, settings.project_pages): quantos projetos cada página tem,
+// escolhido no painel. Ex.: [2, 5, 3] → 2 na 1ª, 5 na 2ª, 3 na 3ª; o que passar
+// da soma segue a regra padrão acima. Cada página vai de 1 a PER_TAB.
 // O site monta as abas com isto e o painel mostra onde cada página começa.
 export const PER_TAB = 6;
-export function projectTabs(n) {
-  const sizes = [];
-  for (let left = n; left > 0; left -= PER_TAB) sizes.push(Math.min(PER_TAB, left));
-  if (sizes.length > 1 && sizes.at(-1) === 1) sizes.splice(-2, 2, 4, 3);
-  if (!sizes.length) sizes.push(0);
+export function projectTabs(n, sizes = []) {
+  const out = [];
+  let left = n;
+  for (const raw of Array.isArray(sizes) ? sizes : []) {
+    if (left <= 0) break;
+    const k = Math.min(left, Math.max(1, Math.min(PER_TAB, Math.round(Number(raw)) || PER_TAB)));
+    out.push(k);
+    left -= k;
+  }
+  const rest = [];
+  for (; left > 0; left -= PER_TAB) rest.push(Math.min(PER_TAB, left));
+  if (rest.length > 1 && rest.at(-1) === 1) rest.splice(-2, 2, 4, 3);
+  out.push(...rest);
+  if (!out.length) out.push(0);
   let at = 0;
-  return sizes.map((k) => [at, (at += k)]);
+  return out.map((k) => [at, (at += k)]);
 }
 
 export const normalizeText = (v = '') => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

@@ -1775,23 +1775,71 @@ function tagUse(t) {
 const STATE_BADGE = { offline: '<span class="badge badge--off">Offline</span>', draft: '<span class="badge badge--draft">Rascunho</span>', published: '' };
 
 // "Editar posições" nos Projetos: uma faixa antes do primeiro projeto de cada
-// página do site (até 6 por página, mesma regra do site em projectTabs). Só
-// contam os projetos no ar; rascunho, offline e agendado não aparecem no site.
+// página do site (mesma regra do site em projectTabs). Só contam os projetos no
+// ar; rascunho, offline e agendado não aparecem no site. Em cada faixa, − e +
+// escolhem quantos projetos aquela página mostra (1 a 6); fica salvo em
+// settings.project_pages e o site monta as páginas com isso.
+const pageSizes = (n) => projectTabs(n, DATA.settings.project_pages).map(([a, b]) => b - a);
+let pagesSave = null;
+function setPageSizes(sizes, el) {
+  const next = sizes.slice();
+  DATA.settings.project_pages = next;
+  markSitePages(el);
+  clearTimeout(pagesSave);
+  pagesSave = setTimeout(async () => {
+    try {
+      await db.saveSettings({ project_pages: next });
+      toast('Projetos por página salvos');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }, 600);
+}
 function markSitePages(el) {
   if (!el) return;
   $$('.page-sep', el).forEach((n) => n.remove());
   if (!sorting) return;
   const live = [...el.children].filter((n) => n.dataset.i !== undefined && n.hasAttribute('data-live'));
-  const tabs = projectTabs(live.length);
+  const tabs = projectTabs(live.length, DATA.settings.project_pages);
+  const custom = (DATA.settings.project_pages || []).length > 0;
   tabs.forEach(([from, to], k) => {
     if (!live[from]) return;
     const sep = document.createElement('div');
     sep.className = 'page-sep';
     sep.setAttribute('role', 'separator');
     const n = to - from;
-    sep.innerHTML = `<span class="page-sep__name">Página ${k + 1} do site</span><span class="page-sep__count">${n === 1 ? '1 projeto' : `${n} projetos (${from + 1}º ao ${to}º)`}${n < PER_TAB && tabs.length > 1 ? ' · página com menos de 6' : ''}</span>`;
+    const last = k === tabs.length - 1;
+    sep.innerHTML = `<span class="page-sep__name">Página ${k + 1} do site</span>
+      <span class="page-sep__size" role="group" aria-label="Projetos na página ${k + 1}">
+        <button class="btn btn--icon btn--sm btn--ghost" type="button" data-page-size="${k}" data-step="-1" ${n <= 1 ? 'disabled' : ''} aria-label="Um projeto a menos na página ${k + 1}" title="Um projeto a menos nesta página">−</button>
+        <span class="page-sep__n" aria-live="polite">${n}</span>
+        <button class="btn btn--icon btn--sm btn--ghost" type="button" data-page-size="${k}" data-step="1" ${n >= PER_TAB || last ? 'disabled' : ''} aria-label="Um projeto a mais na página ${k + 1}" title="${last ? 'Última página: não há projetos depois para trazer' : n >= PER_TAB ? `Máximo de ${PER_TAB} por página` : 'Um projeto a mais nesta página'}">+</button>
+      </span>
+      <span class="page-sep__count">${n === 1 ? '1º projeto' : `${from + 1}º ao ${to}º`}</span>
+      ${k === 0 && custom ? '<button class="btn btn--sm btn--ghost page-sep__reset" type="button" data-page-reset title="Volta a dividir em até 6 por página">Padrão</button>' : ''}`;
     live[from].before(sep);
   });
+  if (!el.dataset.pageSizeBound) {
+    el.dataset.pageSizeBound = '1';
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-page-reset]')) {
+        clearTimeout(pagesSave);
+        DATA.settings.project_pages = [];
+        markSitePages(el);
+        db.saveSettings({ project_pages: [] }).then(() => toast('Páginas de volta ao padrão (até 6)'), (err) => toast(errorMessage(err), 'error'));
+        return;
+      }
+      const b = e.target.closest('[data-page-size]');
+      if (!b || b.disabled) return;
+      const count = [...el.children].filter((n) => n.dataset.i !== undefined && n.hasAttribute('data-live')).length;
+      const sizes = pageSizes(count);
+      const k = Number(b.dataset.pageSize);
+      sizes[k] = Math.max(1, Math.min(PER_TAB, sizes[k] + Number(b.dataset.step)));
+      // guarda as páginas até esta; as seguintes continuam com o tamanho que tinham
+      // (a última absorve a diferença)
+      setPageSizes(sizes.slice(0, Math.max(k + 1, sizes.length - 1)), el);
+    });
+  }
 }
 
 function renderProjects() {

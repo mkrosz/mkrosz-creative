@@ -241,6 +241,9 @@ begin
 end $$;
 -- logo personalizada para o tema escuro (logo_url = tema claro)
 alter table public.settings add column if not exists logo_dark_url text;
+-- quantos projetos cada página do mosaico tem (escolhido no painel, em
+-- "Editar posições"). Vazio = até 6 por página. Ex.: {2,5,3}
+alter table public.settings add column if not exists project_pages smallint[] not null default '{}';
 -- offline: projeto que já foi publicado e saiu do ar (published = false).
 -- Rascunho = published false e offline false.
 alter table public.projects add column if not exists offline boolean not null default false;

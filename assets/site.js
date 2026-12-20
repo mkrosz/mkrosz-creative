@@ -644,7 +644,8 @@ function cardTags(tags) {
 // emprego escolhido em "Ver N projetos" (some se o item sair da Trajetória)
 const jobFilter = () => (state.job ? DATA?.education.find((e) => String(e.id) === String(state.job)) || null : null);
 
-// Filtra (busca + tags + emprego) e separa em abas de até 6 projetos.
+// Filtra (busca + tags + emprego) e separa em abas de até 6 projetos
+// (sem filtro, com o tamanho de cada página escolhido no painel).
 // Mudar busca/tags volta para a 1ª aba; trocar de aba mantém os filtros.
 function applyFilters(animate = true, { resetPage = true, paging = false } = {}) {
   if (!DATA) return;
@@ -659,7 +660,9 @@ function applyFilters(animate = true, { resetPage = true, paging = false } = {})
     const okTag = state.tags.size === 0 || p.tags.some((t) => state.tags.has(t.slug));
     return okTag && (!q || q.split(/\s+/).every((term) => hay.includes(term)));
   });
-  const tabs = PHONE.matches ? [[0, matched.length]] : tabsOf(matched.length);
+  // sem busca nem filtro: as páginas com o tamanho escolhido no painel
+  const whole = matched.length === DATA.projects.length;
+  const tabs = PHONE.matches ? [[0, matched.length]] : tabsOf(matched.length, whole ? DATA.settings?.project_pages : []);
   state.page = Math.min(Math.max(1, state.page), tabs.length);
   const [from, to] = tabs[state.page - 1];
   const shown = matched.slice(from, to);
@@ -845,7 +848,8 @@ function flyClose() {
   });
 }
 
-// Abas do mosaico: tabsOf (projectTabs em shared/api.js), até 6 projetos cada.
+// Abas do mosaico: tabsOf (projectTabs em shared/api.js), até 6 projetos cada
+// (ou quantos o painel escolheu para cada página).
 
 // Arranjos do mosaico: cada aba usa um diferente (o da aba 1, o da 2…, e
 // depois recomeça). Todos ficam nas mesmas divisões (8 + 4 colunas), para os
